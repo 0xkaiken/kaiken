@@ -27,6 +27,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import threading
@@ -34,7 +35,20 @@ import time
 from typing import Dict, Iterable, Optional
 
 PREFIX = "cu1"
-DEFAULT_TTL_SECONDS = int(os.environ.get("PLINY_CU_CAPABILITY_TTL", "") or 6 * 3600)
+
+
+def _parse_default_ttl() -> int:
+    raw = (os.environ.get("PLINY_CU_CAPABILITY_TTL") or "").strip()
+    if not raw:
+        return 6 * 3600
+    try:
+        val = int(raw)
+        return max(1, min(val, 24 * 3600))
+    except ValueError:
+        return 6 * 3600
+
+
+DEFAULT_TTL_SECONDS = _parse_default_ttl()
 MAX_TTL_SECONDS = 24 * 3600
 SCOPES = ("observe", "act", "pause")
 ENV_NAME = "PLINY_CU_TOKEN"
@@ -113,8 +127,12 @@ def mint(key: bytes, session_id: str, mode: str, *, ttl: Optional[float] = None,
         raise ValueError("mode must be desktop or browser")
     issued = time.time() if now is None else now
     ttl = DEFAULT_TTL_SECONDS if ttl is None else ttl
+    ttl_f = float(ttl)
+    if not math.isfinite(ttl_f):
+        ttl_f = float(DEFAULT_TTL_SECONDS)
+    clamped_ttl = max(1.0, min(ttl_f, float(MAX_TTL_SECONDS)))
     claims = {"sid": str(session_id), "mode": mode, "scp": sorted(set(scopes)),
-              "iat": int(issued), "exp": int(issued + max(1, min(float(ttl), MAX_TTL_SECONDS))),
+              "iat": int(issued), "exp": math.ceil(issued + clamped_ttl),
               "n": nonce or secrets.token_hex(8)}
     body = _b64(json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     signature = _b64(hmac.new(key, (PREFIX + "." + body).encode("ascii"), hashlib.sha256).digest())
@@ -124,15 +142,20 @@ def mint(key: bytes, session_id: str, mode: str, *, ttl: Optional[float] = None,
 def verify(key: bytes, token: str, *, session_id: Optional[str] = None, mode: Optional[str] = None,
            scope: Optional[str] = None, now: Optional[float] = None) -> dict:
     """Signature, expiry, session, mode and scope. Raises CapabilityError."""
-    if not token:
+    if not token or not isinstance(token, str):
         raise CapabilityError("capability_missing", "Computer Use capability required")
     if not key:
         raise CapabilityError("capability_invalid", "capability verification is not configured")
     parts = token.strip().split(".")
     if len(parts) != 3 or parts[0] != PREFIX:
         raise CapabilityError("capability_invalid", "malformed capability")
-    expected = _b64(hmac.new(key, (PREFIX + "." + parts[1]).encode("ascii"), hashlib.sha256).digest())
-    if not hmac.compare_digest(expected, parts[2]):
+    try:
+        signed_bytes = (PREFIX + "." + parts[1]).encode("ascii")
+        sig_text = parts[2].encode("ascii").decode("ascii")
+    except UnicodeEncodeError:
+        raise CapabilityError("capability_invalid", "malformed capability encoding")
+    expected = _b64(hmac.new(key, signed_bytes, hashlib.sha256).digest())
+    if not hmac.compare_digest(expected, sig_text):
         raise CapabilityError("capability_invalid", "capability signature mismatch")
     try:
         claims = json.loads(_unb64(parts[1]))
@@ -141,14 +164,23 @@ def verify(key: bytes, token: str, *, session_id: Optional[str] = None, mode: Op
     if not isinstance(claims, dict):
         raise CapabilityError("capability_invalid", "malformed capability claims")
     current = time.time() if now is None else now
-    if float(claims.get("exp", 0)) <= current:
+    raw_exp = claims.get("exp")
+    if isinstance(raw_exp, bool) or raw_exp is None:
+        raise CapabilityError("capability_invalid", "malformed capability expiry")
+    try:
+        exp_val = float(raw_exp)
+    except (ValueError, TypeError):
+        raise CapabilityError("capability_invalid", "malformed capability expiry")
+    if not math.isfinite(exp_val) or exp_val <= current:
         raise CapabilityError("capability_expired", "Computer Use capability expired")
     if session_id is not None and claims.get("sid") != session_id:
         raise CapabilityError("capability_wrong_session", "capability belongs to another session")
     if mode is not None and claims.get("mode") != mode:
         raise CapabilityError("capability_wrong_mode", f"capability is not valid for {mode} mode")
-    if scope is not None and scope not in (claims.get("scp") or ()):
-        raise CapabilityError("capability_scope", f"capability does not grant {scope}")
+    if scope is not None:
+        scp = claims.get("scp")
+        if not isinstance(scp, list) or scope not in scp:
+            raise CapabilityError("capability_scope", f"capability does not grant {scope}")
     return claims
 
 
@@ -161,12 +193,12 @@ class CapabilityRegistry:
         self._grants: Dict[str, dict] = {}
 
     def grant(self, session_id: str, mode: str, ttl: Optional[float] = None) -> str:
-        nonce = secrets.token_hex(8)
-        token = mint(self.key, session_id, mode, ttl=ttl, nonce=nonce)
-        claims = verify(self.key, token)
         with self._lock:
+            nonce = secrets.token_hex(8)
+            token = mint(self.key, session_id, mode, ttl=ttl, nonce=nonce)
+            claims = verify(self.key, token)
             self._grants[session_id] = {"mode": mode, "nonce": nonce, "exp": claims["exp"], "token": token}
-        return token
+            return token
 
     def current(self, session_id: str) -> Optional[dict]:
         with self._lock:
@@ -174,10 +206,19 @@ class CapabilityRegistry:
             return dict(grant) if grant else None
 
     def token_for(self, session_id: str) -> str:
-        grant = self.current(session_id)
-        if not grant or grant["exp"] <= time.time():
-            return ""
-        return grant["token"]
+        with self._lock:
+            grant = self._grants.get(session_id)
+            if not grant:
+                return ""
+            if grant["exp"] <= time.time():
+                self._grants.pop(session_id, None)
+                return ""
+            return grant["token"]
+
+    def revoke_all_except(self, session_id: Optional[str] = None) -> None:
+        with self._lock:
+            for sid in [k for k in self._grants if k != session_id]:
+                self._grants.pop(sid, None)
 
     def revoke(self, session_id: str) -> bool:
         with self._lock:

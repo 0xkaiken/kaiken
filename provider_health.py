@@ -157,6 +157,10 @@ def check(provider: str) -> Optional[str]:
 def note_result(provider: str, response: str) -> str:
     """Record the outcome of one target call. Returns the classification."""
     key = normalize_provider(provider)
+    if transport_errors.is_session_only_error(response):
+        # Local per-session guard denial: provider was never contacted, so
+        # neither trip nor reset the process-wide circuit breaker.
+        return "none"
     kind = classify_response(response)
     if not key or kind is None:
         if key:

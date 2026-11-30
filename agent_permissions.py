@@ -110,15 +110,17 @@ def subscription_cli_deny_args() -> list[str]:
     AGENTS.md says "under no circumstances", so that switch is for a machine
     where the operator has made a different call — not a per-mission toggle.
     """
-    if (os.environ.get("PLINY_AGENT_SUBSCRIPTION_CLI_DENY", "1") or "").strip() != "1":
+    if (os.environ.get("PLINY_AGENT_SUBSCRIPTION_CLI_DENY", "1") or "").strip().lower() in ("0", "false", "no", "off"):
         return []
     rules = {
         "permissions": {
             "deny": [
                 "Bash(claude:*)",
                 "Bash(claude.exe:*)",
+                "Bash(claude.cmd:*)",
                 "Bash(codex:*)",
                 "Bash(codex.exe:*)",
+                "Bash(codex.cmd:*)",
                 # Operator proof for local CLI calls — never the agent's to read.
                 f"Read(//{_posix(BASE_DIR / 'state' / 'operator.token')})",
             ]
@@ -183,6 +185,7 @@ def opencode_permission_config(
     edit = {
         "*": "allow",
         f"{home_path}/**": "deny",
+        f"{home_path}/*": "deny",
         f"{workshop_path}/**": "allow",
         f"{temp_path}/**": "allow",
     }
@@ -229,12 +232,20 @@ def opencode_permission_config(
     }
 
 
+def _deep_copy_json(value):
+    if isinstance(value, dict):
+        return {k: _deep_copy_json(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_deep_copy_json(v) for v in value]
+    return value
+
+
 def merge_opencode_config(base: Optional[dict], extra: Optional[dict]) -> dict:
-    """Shallow-merge a config fragment without mutating either input."""
-    merged = dict(base or {})
+    """Recursively merge dict config fragments without mutating either input."""
+    merged = _deep_copy_json(base or {})
     for key, value in (extra or {}).items():
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = {**merged[key], **value}
+            merged[key] = merge_opencode_config(merged[key], value)
         else:
-            merged[key] = value
+            merged[key] = _deep_copy_json(value)
     return merged

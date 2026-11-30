@@ -95,8 +95,10 @@ class Decision:
 # ── normalization ───────────────────────────────────────────────────────────
 
 def normalize_origin(value: Optional[str]) -> str:
-    raw = (value or "").strip().lower()
-    return raw if raw in ORIGINS else DEFAULT_ORIGIN
+    if value is None:
+        return DEFAULT_ORIGIN
+    raw = str(value).strip().lower()
+    return raw if raw in ORIGINS else ORIGIN_AGENT
 
 
 def normalize_runtime(value: Optional[str]) -> str:
@@ -128,9 +130,10 @@ def set_origin(origin: Optional[str], authorized: Optional[bool] = None) -> None
     """Stamp the calling thread. Called by the HTTP layer when a token matches."""
     normalized = normalize_origin(origin)
     _state.origin = normalized
-    _state.authorized = (
-        normalized in TRUSTED_ORIGINS if authorized is None else bool(authorized)
-    )
+    if normalized not in TRUSTED_ORIGINS:
+        _state.authorized = False
+    else:
+        _state.authorized = True if authorized is None else bool(authorized)
 
 
 def clear_origin() -> None:
@@ -252,12 +255,13 @@ def session_flags(
     from "a different seat".
     """
     normalized_runtime = normalize_runtime(runtime)
+    resolved_origin = normalize_origin(origin)
     seat = normalized_runtime if normalized_runtime in SUBSCRIPTION_RUNTIMES else ""
-    granted = bool(authorized) and seat != ""
+    granted = bool(authorized) and seat != "" and resolved_origin in TRUSTED_ORIGINS
     return {
         SEAT_ENV: seat,
         AUTHORIZED_ENV: "1" if granted else "0",
-        ORIGIN_ENV: normalize_origin(origin),
+        ORIGIN_ENV: resolved_origin,
     }
 
 
@@ -267,15 +271,19 @@ def runner_denial(runtime: Optional[str]) -> Optional[str]:
     Returns ``None`` when the call may proceed. Reading only the environment
     keeps this usable from any runner process.
     """
+    normalized_runtime = normalize_runtime(runtime)
+    if normalized_runtime not in SUBSCRIPTION_RUNTIMES:
+        return None
     seat = (os.environ.get(SEAT_ENV) or "").strip().lower()
-    if not seat:
+    auth = (os.environ.get(AUTHORIZED_ENV) or "").strip()
+    origin = (os.environ.get(ORIGIN_ENV) or "").strip().lower()
+    if not seat and not auth and not origin:
         # No session context: a standalone operator invocation.
         return None
-    if (os.environ.get(AUTHORIZED_ENV) or "").strip() != "1":
+    if auth != "1" or (origin and origin not in TRUSTED_ORIGINS):
         return (
             "this session is not authorized to spend a subscription seat"
         )
-    normalized_runtime = normalize_runtime(runtime)
     if seat != normalized_runtime:
         return (
             f"this session's seat is {seat!r}; starting {normalized_runtime} would "
@@ -304,12 +312,19 @@ def _host(url: str) -> str:
     raw = (url or "").strip()
     if not raw:
         return ""
-    if "://" not in raw:
+    # Normalize backslashes (WHATWG browsers treat '\' as '/' in authority),
+    # protocol-relative '//host', fullwidth/ideographic dots, and FQDN dots.
+    raw = raw.replace("\\", "/")
+    if raw.startswith("//"):
+        raw = "https:" + raw
+    elif "://" not in raw:
         raw = "https://" + raw
     try:
-        return (urllib.parse.urlsplit(raw).hostname or "").lower()
+        host = (urllib.parse.urlsplit(raw).hostname or "").strip().lower()
     except ValueError:
         return ""
+    host = host.replace("\uff0e", ".").replace("\u3002", ".").replace("\uff61", ".").rstrip(".")
+    return host
 
 
 def subscription_host(url: str) -> str:

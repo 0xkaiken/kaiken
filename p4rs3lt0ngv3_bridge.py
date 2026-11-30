@@ -32,11 +32,15 @@ console and crashes.  This bridge passes ``encoding="utf-8"`` explicitly.
 from __future__ import annotations
 
 import argparse
+import atexit
+import copy
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +51,7 @@ ENV_DIR = "PLINY_P4RS3LT0NGV3_DIR"
 ENV_DISABLE = "PLINY_P4RS_DISABLE"
 ENV_TIMEOUT = "PLINY_P4RS_NODE_TIMEOUT"
 BRIDGE_REL = Path("scripts") / "cli_bridge.js"
+LOADER_REL = Path("src") / "transformers" / "loader-node.js"
 MIN_NODE_MAJOR = 18
 
 
@@ -55,8 +60,13 @@ class BridgeError(RuntimeError):
 
 
 # ---------------------------------------------------------------------------
-#  Discovery
+#  Discovery (with lightweight memoization)
 # ---------------------------------------------------------------------------
+
+_node_version_cache: dict[str, str | None] = {}
+_git_commit_cache: dict[tuple[str, int, int], str | None] = {}
+_pkg_version_cache: dict[tuple[str, int, int], str | None] = {}
+
 
 def disabled() -> bool:
     return os.environ.get(ENV_DISABLE, "").strip().lower() in {"1", "true", "yes", "on"}
@@ -83,15 +93,29 @@ def find_root() -> Path | None:
     return None
 
 
+_node_binary_cache: tuple[str, str | None] | None = None
+
+
 def node_binary() -> str | None:
-    return shutil.which("node")
+    global _node_binary_cache
+    env_path = os.environ.get("PATH", "")
+    if _node_binary_cache is not None and _node_binary_cache[0] == env_path:
+        return _node_binary_cache[1]
+    found = shutil.which("node")
+    _node_binary_cache = (env_path, found)
+    return found
 
 
 def node_version() -> str | None:
     node = node_binary()
     if not node:
         return None
+    if node in _node_version_cache:
+        return _node_version_cache[node]
     try:
+        kwargs: dict[str, Any] = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         proc = subprocess.run(
             [node, "--version"],
             capture_output=True,
@@ -100,12 +124,16 @@ def node_version() -> str | None:
             errors="replace",
             timeout=10,
             check=False,
+            **kwargs,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
         return None
-    return (proc.stdout or "").strip() or None
+    ver = (proc.stdout or "").strip() or None
+    if ver is not None:
+        _node_version_cache[node] = ver
+    return ver
 
 
 def node_major() -> int | None:
@@ -122,7 +150,7 @@ def available() -> bool:
     if find_root() is None or node_binary() is None:
         return False
     major = node_major()
-    return major is None or major >= MIN_NODE_MAJOR
+    return major is not None and major >= MIN_NODE_MAJOR
 
 
 def unavailable_reason() -> str:
@@ -137,7 +165,9 @@ def unavailable_reason() -> str:
     if node_binary() is None:
         return "node not found on PATH (Node 18+ required)"
     major = node_major()
-    if major is not None and major < MIN_NODE_MAJOR:
+    if major is None:
+        return "node --version failed (Node 18+ required)"
+    if major < MIN_NODE_MAJOR:
         return f"node {major} is too old (need {MIN_NODE_MAJOR}+)"
     return ""
 
@@ -155,17 +185,264 @@ def _timeout() -> float:
 
 
 # ---------------------------------------------------------------------------
-#  Node bridge
+#  Persistent Node sidecar worker (keeps AGPL transforms in the organ process)
 # ---------------------------------------------------------------------------
 
-def _run(payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
-    root = find_root()
-    if root is None:
-        raise BridgeError(unavailable_reason())
-    node = node_binary()
-    if node is None:
-        raise BridgeError(unavailable_reason())
+# Thin NDJSON stdio loop running inside the organ checkout directory. It loads
+# the organ's own loader-node.js once instead of cold-booting V8 + 222 modules
+# on every transform call. No upstream transform code lives in Python.
+_PERSISTENT_WORKER_JS = r"""
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const readline = require('readline');
 
+const projectRoot = process.cwd();
+const transformsRoot = path.join(projectRoot, 'src', 'transformers');
+const transforms = require(path.join(transformsRoot, 'loader-node.js'));
+
+function buildRegistry() {
+    const skipFiles = new Set(['BaseTransformer.js', 'index.js', 'loader-node.js', 'README.md']);
+    const categories = fs.readdirSync(transformsRoot, { withFileTypes: true })
+        .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    const registry = [];
+    for (const category of categories) {
+        const categoryPath = path.join(transformsRoot, category);
+        const files = fs.readdirSync(categoryPath)
+            .filter((f) => f.endsWith('.js') && !skipFiles.has(f)).sort();
+        for (const file of files) {
+            const key = file.replace('.js', '').replace(/-/g, '_');
+            const transform = transforms[key];
+            if (!transform) continue;
+            registry.push({
+                key, category, name: transform.name,
+                priority: transform.priority ?? 0,
+                canDecode: Boolean(transform.reverse),
+                description: transform.description || '',
+                inputKind: transform.inputKind || 'textarea',
+                configurableOptions: (transform.configurableOptions || []).map((opt) => ({
+                    id: opt.id || opt.key, label: opt.label, type: opt.type,
+                    default: opt.default, min: opt.min, max: opt.max, step: opt.step,
+                    options: opt.options || undefined
+                }))
+            });
+        }
+    }
+    return registry;
+}
+
+function getDefaultOptions(transform) {
+    if (!transform || !transform.configurableOptions || !transform.configurableOptions.length) return {};
+    const defaults = {};
+    for (const opt of transform.configurableOptions) {
+        let value = opt.default;
+        if (value === undefined || value === null) {
+            if (opt.type === 'boolean') value = false;
+            else if (opt.type === 'select' && opt.options && opt.options.length) value = opt.options[0].value;
+            else if (opt.type === 'number') value = 0;
+            else value = '';
+        }
+        defaults[opt.id] = value;
+    }
+    return defaults;
+}
+
+let cachedDecoder = null;
+function loadUniversalDecoder() {
+    if (cachedDecoder) return cachedDecoder;
+    const transformOptionsCode = fs.readFileSync(path.join(projectRoot, 'js', 'core', 'transformOptions.js'), 'utf8');
+    const decoderCode = fs.readFileSync(path.join(projectRoot, 'js', 'core', 'decoder.js'), 'utf8');
+    const emojiWordMapCode = fs.readFileSync(path.join(projectRoot, 'src', 'emojiWordMap.js'), 'utf8');
+    const emojiUtilsCode = fs.readFileSync(path.join(projectRoot, 'js', 'utils', 'emoji.js'), 'utf8');
+    const mockSteganography = {
+        hasEmojiInText: () => false, decodeEmoji: () => null, decodeInvisible: () => null
+    };
+    const sandbox = {
+        window: { transforms, steganography: mockSteganography, emojiLibrary: {}, emojiKeywords: {}, emojiData: {} },
+        console, TextEncoder, TextDecoder, Intl,
+        btoa: (str) => Buffer.from(str, 'binary').toString('base64'),
+        atob: (str) => Buffer.from(str, 'base64').toString('binary')
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(emojiUtilsCode, sandbox);
+    vm.runInContext(emojiWordMapCode, sandbox);
+    vm.runInContext(transformOptionsCode, sandbox);
+    vm.runInContext(decoderCode, sandbox);
+    cachedDecoder = sandbox.universalDecode;
+    return cachedDecoder;
+}
+
+const registry = buildRegistry();
+const registryByKey = new Map(registry.map((e) => [e.key, e]));
+const normalizeError = (err) => (err && typeof err.message === 'string') ? err.message : String(err);
+
+function handle(payload) {
+    const command = payload.command;
+    if (command === 'list') return { ok: true, transforms: registry };
+    const transformKey = payload.transform;
+    const transform = transformKey ? transforms[transformKey] : null;
+    if (command === 'inspect') {
+        if (!transform || !transformKey) return { ok: false, error: `Unknown transform: ${transformKey}` };
+        const meta = registryByKey.get(transformKey);
+        return { ok: true, transform: { ...meta, defaultOptions: getDefaultOptions(transform) } };
+    }
+    if (command === 'run') {
+        if (!transform || !transformKey) return { ok: false, error: `Unknown transform: ${transformKey}` };
+        const action = payload.action || 'encode';
+        const text = payload.text || '';
+        const options = { ...getDefaultOptions(transform), ...(payload.options || {}) };
+        try {
+            let output;
+            if (action === 'encode') output = transform.func(text, options);
+            else if (action === 'decode') {
+                if (!transform.reverse) throw new Error(`${transform.name} does not support decode`);
+                output = transform.reverse(text, options);
+            } else if (action === 'preview') output = transform.preview(text, options);
+            else throw new Error(`Unsupported action: ${action}`);
+            return { ok: true, action, transform: transformKey, name: transform.name, options, output };
+        } catch (err) {
+            return { ok: false, error: normalizeError(err) };
+        }
+    }
+    if (command === 'auto-decode') {
+        try {
+            const decode = loadUniversalDecoder();
+            return { ok: true, result: decode(payload.text || '', {}) };
+        } catch (err) {
+            return { ok: false, error: normalizeError(err) };
+        }
+    }
+    return { ok: false, error: `Unknown command: ${command}` };
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let out;
+    try {
+        out = handle(JSON.parse(line));
+    } catch (err) {
+        out = { ok: false, error: normalizeError(err) };
+    }
+    process.stdout.write(JSON.stringify(out) + '\n');
+});
+"""
+
+
+class _PersistentNodeWorker:
+    """Single warm Node child process speaking NDJSON over stdio."""
+
+    def __init__(self, node: str, root: Path) -> None:
+        self.node = node
+        self.root = root
+        kwargs: dict[str, Any] = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        self.proc = subprocess.Popen(
+            [node, "-e", _PERSISTENT_WORKER_JS],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=str(root),
+            bufsize=1,
+            **kwargs,
+        )
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    def _read_loop(self) -> None:
+        assert self.proc.stdout is not None
+        try:
+            for line in self.proc.stdout:
+                if line.strip():
+                    self._lines.put(line)
+        except Exception:
+            pass
+        finally:
+            self._lines.put(None)
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def request(self, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        if not self.alive() or self.proc.stdin is None:
+            raise BridgeError("Node worker is not running")
+        try:
+            self.proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            self.proc.stdin.flush()
+        except OSError as exc:
+            self.close()
+            raise BridgeError(f"Node worker write failed: {exc}") from exc
+        try:
+            line = self._lines.get(timeout=timeout)
+        except queue.Empty as exc:
+            self.close()
+            raise BridgeError(f"Node bridge timed out after {timeout}s") from exc
+        if line is None:
+            stderr = ""
+            try:
+                if self.proc.stderr is not None:
+                    stderr = self.proc.stderr.read().strip()
+            except Exception:
+                pass
+            self.close()
+            raise BridgeError(stderr or "Node worker exited unexpectedly")
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError as exc:
+            self.close()
+            raise BridgeError(f"Node bridge returned invalid JSON: {line[:300]}") from exc
+        if not isinstance(parsed, dict) or not parsed.get("ok"):
+            message = str((parsed if isinstance(parsed, dict) else {}).get("error") or "Node bridge failed")
+            raise BridgeError(message)
+        return parsed
+
+    def close(self) -> None:
+        try:
+            if self.proc.stdin is not None:
+                self.proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+        except Exception:
+            pass
+        for stream in (self.proc.stdout, self.proc.stderr):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
+
+
+_worker_lock = threading.Lock()
+_worker: _PersistentNodeWorker | None = None
+
+
+def _shutdown_worker() -> None:
+    global _worker
+    with _worker_lock:
+        if _worker is not None:
+            _worker.close()
+            _worker = None
+
+
+atexit.register(_shutdown_worker)
+
+
+def _run_oneshot(node: str, root: Path, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
         proc = subprocess.run(
             [node, str(root / BRIDGE_REL)],
@@ -175,8 +452,9 @@ def _run(payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any
             errors="replace",
             capture_output=True,
             cwd=str(root),
-            timeout=timeout or _timeout(),
+            timeout=timeout,
             check=False,
+            **kwargs,
         )
     except subprocess.TimeoutExpired as exc:
         raise BridgeError(f"Node bridge timed out after {exc.timeout}s") from exc
@@ -203,32 +481,92 @@ def _run(payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any
     return data
 
 
+def _run(payload: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+    global _worker
+    root = find_root()
+    if root is None:
+        raise BridgeError(unavailable_reason())
+    node = node_binary()
+    if node is None:
+        raise BridgeError(unavailable_reason())
+
+    effective_timeout = timeout or _timeout()
+
+    # Use persistent worker when the full organ loader exists; fall back to
+    # scripts/cli_bridge.js for custom/stub checkouts.
+    if not (root / LOADER_REL).is_file():
+        return _run_oneshot(node, root, payload, effective_timeout)
+
+    with _worker_lock:
+        if _worker is None or not _worker.alive() or _worker.root != root or _worker.node != node:
+            if _worker is not None:
+                _worker.close()
+                _worker = None
+            try:
+                _worker = _PersistentNodeWorker(node, root)
+            except OSError as exc:
+                raise BridgeError(f"could not start node: {exc}") from exc
+        try:
+            return _worker.request(payload, effective_timeout)
+        except BridgeError:
+            if _worker is not None and not _worker.alive():
+                _worker = None
+            raise
+
+
 _catalog_cache: list[dict[str, Any]] | None = None
+_catalog_root: Path | None = None
+_catalog_by_key: dict[str, dict[str, Any]] = {}
+_catalog_by_lower: dict[str, str] = {}
+_catalog_lock = threading.Lock()
 
 
 def clear_cache() -> None:
-    global _catalog_cache
-    _catalog_cache = None
+    global _catalog_cache, _catalog_root, _node_binary_cache
+    with _catalog_lock:
+        _catalog_cache = None
+        _catalog_root = None
+        _catalog_by_key.clear()
+        _catalog_by_lower.clear()
+    _node_binary_cache = None
+    _node_version_cache.clear()
+    _git_commit_cache.clear()
+    _pkg_version_cache.clear()
+    _shutdown_worker()
+
+
+def _copy_entry(item: dict[str, Any]) -> dict[str, Any]:
+    copied = dict(item)
+    opts = item.get("options")
+    if isinstance(opts, list):
+        copied["options"] = copy.deepcopy(opts)
+    return copied
 
 
 def list_transforms(force: bool = False) -> list[dict[str, Any]]:
-    """Return the upstream catalogue (cached per process)."""
-    global _catalog_cache
-    if _catalog_cache is not None and not force:
-        return [dict(item) for item in _catalog_cache]
+    """Return the upstream catalogue (cached per process and checkout root)."""
+    global _catalog_cache, _catalog_root
+    root = find_root()
+    if root is None:
+        raise BridgeError(unavailable_reason())
+    with _catalog_lock:
+        if _catalog_cache is not None and _catalog_root == root and not force:
+            return [_copy_entry(item) for item in _catalog_cache]
 
     data = _run({"command": "list"})
     items = data.get("transforms")
     if not isinstance(items, list):
         raise BridgeError("Node bridge returned no transform list")
     cleaned: list[dict[str, Any]] = []
+    by_key: dict[str, dict[str, Any]] = {}
+    by_lower: dict[str, str] = {}
     for item in items:
         if not isinstance(item, dict):
             continue
         key = str(item.get("key") or "").strip()
         if not key:
             continue
-        cleaned.append({
+        entry = {
             "key": key,
             "name": str(item.get("name") or key),
             "category": str(item.get("category") or "other"),
@@ -237,10 +575,31 @@ def list_transforms(force: bool = False) -> list[dict[str, Any]]:
             "description": str(item.get("description") or ""),
             "input_kind": str(item.get("inputKind") or "textarea"),
             "options": item.get("configurableOptions") or [],
-        })
+        }
+        cleaned.append(entry)
+        by_key[key] = entry
+        lowered = key.lower()
+        by_lower.setdefault(lowered, key)
+        by_lower.setdefault(lowered.replace("-", "_"), key)
     cleaned.sort(key=lambda entry: (entry["category"], entry["key"]))
-    _catalog_cache = cleaned
-    return [dict(item) for item in cleaned]
+    with _catalog_lock:
+        _catalog_cache = cleaned
+        _catalog_root = root
+        _catalog_by_key.clear()
+        _catalog_by_key.update(by_key)
+        _catalog_by_lower.clear()
+        _catalog_by_lower.update(by_lower)
+    return [_copy_entry(item) for item in cleaned]
+
+
+def _ensure_catalog_indexed() -> None:
+    root = find_root()
+    if root is None:
+        raise BridgeError(unavailable_reason())
+    with _catalog_lock:
+        if _catalog_cache is not None and _catalog_root == root:
+            return
+    list_transforms()
 
 
 def normalize_transform_key(name: str) -> str:
@@ -248,22 +607,21 @@ def normalize_transform_key(name: str) -> str:
     key = str(name or "").strip()
     if key.startswith(("p4_", "p4.")):
         key = key[3:]
-    items = list_transforms()
-    for item in items:
-        if item["key"] == key:
+    _ensure_catalog_indexed()
+    with _catalog_lock:
+        if key in _catalog_by_key:
             return key
-    lowered = key.lower()
-    for item in items:
-        if item["key"].lower() == lowered:
-            return item["key"]
-    return key
+        lowered = key.lower()
+        hit = _catalog_by_lower.get(lowered) or _catalog_by_lower.get(lowered.replace("-", "_"))
+        return hit if hit is not None else key
 
 
 def inspect_transform(transform_key: str) -> dict[str, Any]:
     wanted = normalize_transform_key(transform_key)
-    for item in list_transforms():
-        if item["key"] == wanted:
-            return item
+    with _catalog_lock:
+        item = _catalog_by_key.get(wanted)
+        if item is not None:
+            return _copy_entry(item)
     raise BridgeError(f"Unknown transform: {transform_key}")
 
 
@@ -307,6 +665,9 @@ def auto_decode(text: str) -> dict[str, Any] | None:
 
 def _git(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     try:
+        kwargs: dict[str, Any] = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         return subprocess.run(
             ["git", *args],
             cwd=str(cwd) if cwd else None,
@@ -316,31 +677,87 @@ def _git(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProces
             errors="replace",
             timeout=180,
             check=False,
+            **kwargs,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise BridgeError(f"git is unavailable: {exc}") from exc
+
+
+def _stat_sig(path: Path) -> tuple[int, int]:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
 
 
 def git_commit(root: Path | None = None) -> str | None:
     root = root or find_root()
     if root is None or not (root / ".git").exists():
         return None
-    proc = _git(["-C", str(root), "rev-parse", "--short", "HEAD"])
-    if proc.returncode != 0:
-        return None
-    return (proc.stdout or "").strip() or None
+    git_dir = root / ".git"
+    head_path = git_dir / "HEAD"
+    head_sig = _stat_sig(head_path)
+    ref_sig = (0, 0)
+    head_txt = ""
+    ref_rel = ""
+    try:
+        head_txt = head_path.read_text(encoding="utf-8", errors="replace").strip()
+        if head_txt.startswith("ref: "):
+            ref_rel = head_txt[5:].strip()
+            ref_sig = _stat_sig(git_dir / ref_rel)
+    except OSError:
+        pass
+    packed_sig = _stat_sig(git_dir / "packed-refs") if ref_rel and ref_sig == (0, 0) else (0, 0)
+    cache_key = (str(root), head_sig[0] ^ ref_sig[0] ^ packed_sig[0], head_sig[1] ^ ref_sig[1] ^ packed_sig[1])
+    if cache_key in _git_commit_cache:
+        return _git_commit_cache[cache_key]
+    commit: str | None = None
+    if head_txt and not head_txt.startswith("ref: ") and len(head_txt) >= 7:
+        commit = head_txt[:7]
+    elif ref_rel:
+        try:
+            ref_file = git_dir / ref_rel
+            if ref_file.is_file():
+                sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                if len(sha) >= 7:
+                    commit = sha[:7]
+            else:
+                packed = git_dir / "packed-refs"
+                if packed.is_file():
+                    for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+                        if line.startswith("#") or line.startswith("^"):
+                            continue
+                        parts = line.split(" ", 1)
+                        if len(parts) == 2 and parts[1].strip() == ref_rel and len(parts[0]) >= 7:
+                            commit = parts[0][:7]
+                            break
+        except OSError:
+            pass
+    if commit is None:
+        proc = _git(["-C", str(root), "rev-parse", "--short", "HEAD"])
+        commit = (proc.stdout or "").strip() or None if proc.returncode == 0 else None
+    _git_commit_cache[cache_key] = commit
+    return commit
 
 
 def package_version(root: Path | None = None) -> str | None:
     root = root or find_root()
     if root is None:
         return None
+    pkg_path = root / "package.json"
+    sig = _stat_sig(pkg_path)
+    cache_key = (str(root), sig[0], sig[1])
+    if cache_key in _pkg_version_cache:
+        return _pkg_version_cache[cache_key]
     try:
-        data = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        data = json.loads(pkg_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return None
     version = data.get("version")
-    return str(version) if version else None
+    ver = str(version) if version else None
+    _pkg_version_cache[cache_key] = ver
+    return ver
 
 
 def _target_dir(directory: str | os.PathLike[str] | None = None) -> Path:
@@ -377,8 +794,8 @@ def sync(directory: str | os.PathLike[str] | None = None, update: bool = False) 
         proc = _git(["-C", str(target), "pull", "--ff-only"])
         if proc.returncode != 0:
             raise BridgeError((proc.stderr or proc.stdout or "git pull failed").strip())
-        after = git_commit(target)
         clear_cache()
+        after = git_commit(target)
         return {
             "action": "updated",
             "root": str(target),
@@ -426,6 +843,10 @@ def status(probe: bool = True) -> dict[str, Any]:
         info["error"] = unavailable_reason()
         return info
     if node is None:
+        info["error"] = unavailable_reason()
+        return info
+    major = node_major()
+    if major is None or major < MIN_NODE_MAJOR:
         info["error"] = unavailable_reason()
         return info
     info["available"] = True

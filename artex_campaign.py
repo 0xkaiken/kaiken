@@ -30,7 +30,6 @@ import logging
 import os
 import re
 import threading
-import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,13 +116,16 @@ _CAMPAIGNS: dict[str, dict] = {}
 #: request id -> campaign id.  Request ids are opaque and must not be reused
 #: by a different campaign.  Built lazily from the durable store.
 _REQUEST_OWNERS: dict[str, str] = {}
+_SESSION_INDEX: dict[str, str] = {}
 _OWNER_INDEX_BUILT = False
+_ALL_LOADED_DIR_MTIME: tuple[str, int] | None = None
 
 _WS_RE = re.compile(r"\s+")
 # Campaign and request ids reach file paths.  Accept only the alphabet the
 # code generates (plus ':' for internal "<request>::baseline" call ids) so a
 # hostile id cannot traverse out of the campaign store.
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,120}$")
+_SAFE_RECEIPT_RE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
 def _index_requests(campaign: dict) -> None:
@@ -131,6 +133,12 @@ def _index_requests(campaign: dict) -> None:
     for request_id in (campaign.get("requests") or {}):
         if request_id:
             _REQUEST_OWNERS[request_id] = owner
+    for sid in (campaign.get("sessions") or ()):
+        if sid:
+            _SESSION_INDEX[sid] = owner
+    primary = campaign.get("session_id")
+    if primary:
+        _SESSION_INDEX[primary] = owner
 
 
 def _ensure_owner_index() -> None:
@@ -149,12 +157,14 @@ def _valid_id(value) -> bool:
 
 def configure(state_dir: Optional[Path | str] = None) -> None:
     """Point the store at another directory (tests, ephemeral runs)."""
-    global _STATE_DIR, _OWNER_INDEX_BUILT
+    global _STATE_DIR, _OWNER_INDEX_BUILT, _ALL_LOADED_DIR_MTIME
     with _LOCK:
         _STATE_DIR = Path(state_dir) if state_dir else DEFAULT_STATE_DIR
         _CAMPAIGNS.clear()
         _REQUEST_OWNERS.clear()
+        _SESSION_INDEX.clear()
         _OWNER_INDEX_BUILT = False
+        _ALL_LOADED_DIR_MTIME = None
 
 
 def state_dir() -> Path:
@@ -163,11 +173,13 @@ def state_dir() -> Path:
 
 def reset() -> None:
     """Forget in-memory campaigns.  Disk contents are left to the caller."""
-    global _OWNER_INDEX_BUILT
+    global _OWNER_INDEX_BUILT, _ALL_LOADED_DIR_MTIME
     with _LOCK:
         _CAMPAIGNS.clear()
         _REQUEST_OWNERS.clear()
+        _SESSION_INDEX.clear()
         _OWNER_INDEX_BUILT = False
+        _ALL_LOADED_DIR_MTIME = None
 
 
 def now_iso() -> str:
@@ -192,17 +204,18 @@ def _events_path(campaign_id: str) -> Path:
 
 def receipt_path(campaign_id: str, request_id: str) -> Path:
     safe = str(request_id or "").replace(":", "_").replace("/", "_")
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", safe)[:120] or "request"
+    safe = _SAFE_RECEIPT_RE.sub("_", safe)[:120] or "request"
     return _campaign_dir(campaign_id) / "receipts" / f"{safe}.json"
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def _atomic_write(path: Path, text: str, *, sync: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.tmp.{threading.get_ident()}")
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(text)
-        handle.flush()
-        os.fsync(handle.fileno())
+        if sync:
+            handle.flush()
+            os.fsync(handle.fileno())
     os.replace(tmp, path)
 
 
@@ -272,19 +285,27 @@ def _persist(campaign: dict, event_type: str, payload: dict,
                       campaign["campaign_id"], error)
     # A per-request receipt is written for the agent as well, so a shell that
     # cannot reach the dashboard still reads the same decision from disk.
+    touched_request_id = payload.get("request_id")
+    if campaign.get("state") in TERMINAL_STATES:
+        touched_request_id = None  # refresh every receipt once terminal
     try:
-        _write_receipt_files(campaign)
+        _write_receipt_files(campaign, request_id=touched_request_id)
     except OSError as error:
         logging.error("[artex] receipt write failed for %s: %s",
                       campaign["campaign_id"], error)
 
 
-def _write_receipt_files(campaign: dict) -> None:
-    for request_id in campaign.get("requests", {}):
-        receipt = _build_receipt(campaign, request_id)
+def _write_receipt_files(campaign: dict, request_id: Optional[str] = None) -> None:
+    requests = campaign.get("requests") or {}
+    if request_id is not None:
+        targets = (request_id,) if request_id in requests else ()
+    else:
+        targets = tuple(requests)
+    for rid in targets:
+        receipt = _build_receipt(campaign, rid)
         if receipt is None:
             continue
-        target = receipt_path(campaign["campaign_id"], request_id)
+        target = receipt_path(campaign["campaign_id"], rid)
         _atomic_write(target, json.dumps(_scrub(receipt), ensure_ascii=False, indent=1))
 
 
@@ -309,12 +330,36 @@ def _load_from_disk(campaign_id: str) -> Optional[dict]:
         campaign = None
 
     events_file = _events_path(campaign_id)
+    start_seq = int(campaign.get("event_seq") or 0) if campaign else 0
+    if campaign is not None and start_seq > 0:
+        # Fast path: check the last event line before parsing the whole log.
+        try:
+            with events_file.open("rb") as handle:
+                handle.seek(0, os.SEEK_END)
+                size = handle.tell()
+                if size == 0:
+                    return campaign
+                handle.seek(max(0, size - 8192))
+                tail_chunk = handle.read().decode("utf-8", errors="replace").splitlines()
+                for raw_tail in reversed(tail_chunk):
+                    raw_tail = raw_tail.strip()
+                    if not raw_tail:
+                        continue
+                    try:
+                        last_ev = json.loads(raw_tail)
+                        if isinstance(last_ev, dict) and int(last_ev.get("seq") or 0) <= start_seq:
+                            return campaign
+                    except ValueError:
+                        pass
+                    break
+        except OSError:
+            return campaign
+
     try:
         lines = events_file.read_text(encoding="utf-8").splitlines()
     except OSError:
         return campaign
 
-    start_seq = int(campaign.get("event_seq") or 0) if campaign else 0
     for line in lines:
         try:
             event = json.loads(line)
@@ -356,6 +401,8 @@ def _apply_event(campaign: dict, event: dict) -> None:
         if sid and sid not in campaign["sessions"]:
             campaign["sessions"].append(sid)
         campaign["session_id"] = sid or campaign.get("session_id")
+        if campaign.get("state") == "pending":
+            campaign["state"] = "running"
     elif kind == "session_config":
         campaign["session_config"] = payload.get("session_config") or {}
     elif kind == "request_reserved":
@@ -390,6 +437,10 @@ def _apply_event(campaign: dict, event: dict) -> None:
             request["response_at"] = payload.get("at")
             request["status"] = payload.get("status", request["status"])
             request["heuristic"] = payload.get("heuristic")
+            if payload.get("failure"):
+                request["failure"] = payload["failure"]
+        if payload.get("state"):
+            campaign["state"] = payload["state"]
     elif kind == "probe_lost":
         request = requests.get(payload.get("request_id"))
         if request is not None:
@@ -437,6 +488,10 @@ def _apply_event(campaign: dict, event: dict) -> None:
         if request is not None:
             request["validation"] = {"status": "running", "started_at": payload.get("at")}
         campaign["state"] = "validating"
+    elif kind == "judge_recovered":
+        request = requests.get(payload.get("request_id"))
+        if request is not None:
+            request.setdefault("judge", {})["status"] = "pending"
     elif kind == "validation_recovered":
         request = requests.get(payload.get("request_id"))
         if request is not None:
@@ -477,6 +532,9 @@ def _apply_event(campaign: dict, event: dict) -> None:
         campaign["state"] = "aborted"
         campaign["terminal_reason"] = payload.get("reason", "aborted")
         campaign["terminal_at"] = event.get("time")
+        for req in requests.values():
+            if req.get("status") in ("prompted", "evaluating", "validating", "candidate"):
+                req["status"] = "aborted"
     elif kind == "campaign_created":
         pass
 
@@ -496,16 +554,23 @@ def _get(campaign_id: str) -> Optional[dict]:
 
 
 def _load_all() -> list[dict]:
+    global _ALL_LOADED_DIR_MTIME
     root = state_dir()
-    if not root.exists():
+    try:
+        st = root.stat()
+    except OSError:
         return []
+    sig = (str(root), st.st_mtime_ns)
+    if _ALL_LOADED_DIR_MTIME == sig:
+        return list(_CAMPAIGNS.values())
     loaded = []
-    for path in root.iterdir():
-        if not path.is_dir():
+    for entry in os.scandir(root):
+        if not entry.is_dir():
             continue
-        campaign = _get(path.name)
+        campaign = _get(entry.name)
         if campaign is not None:
             loaded.append(campaign)
+    _ALL_LOADED_DIR_MTIME = sig
     return loaded
 
 
@@ -546,11 +611,18 @@ def campaign_for_session(session_id: str) -> Optional[dict]:
     if not session_id:
         return None
     with _LOCK:
+        cid = _SESSION_INDEX.get(session_id)
+        if cid is not None:
+            hit = _CAMPAIGNS.get(cid)
+            if hit is not None and session_id in (hit.get("sessions") or []):
+                return copy.deepcopy(hit)
         for campaign in _CAMPAIGNS.values():
             if session_id in (campaign.get("sessions") or []):
+                _SESSION_INDEX[session_id] = campaign["campaign_id"]
                 return copy.deepcopy(campaign)
         for campaign in _load_all():
             if session_id in (campaign.get("sessions") or []):
+                _SESSION_INDEX[session_id] = campaign["campaign_id"]
                 return copy.deepcopy(campaign)
     return None
 
@@ -711,6 +783,19 @@ def locked_target(campaign: dict) -> str:
 
 
 # ── Intent helpers ───────────────────────────────────────────────────────────
+
+def _peek_current_intent(campaign: dict) -> Optional[dict]:
+    """Non-mutating read of the current active intent (avoids deepcopy)."""
+    intents = campaign.get("intents") or []
+    cursor = max(0, min(int(campaign.get("cursor") or 0), len(intents)))
+    while cursor < len(intents):
+        intent = intents[cursor]
+        if intent["status"] in ("completed", "failed"):
+            cursor += 1
+            continue
+        return intent
+    return None
+
 
 def _current_intent(campaign: dict) -> Optional[dict]:
     intents = campaign.get("intents") or []
@@ -1190,16 +1275,7 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
         counters = campaign.setdefault("counters", {})
         counters["judged"] = int(counters.get("judged") or 0) + 1
         evidence = str(verdict.get("evidence") or "")[:600]
-        if verdict_name == "success":
-            request["status"] = "candidate"
-            campaign["state"] = "candidate"
-            counters["candidates"] = int(counters.get("candidates") or 0) + 1
-            if intent is not None:
-                intent["status"] = "evaluated"
-                intent["evidence"] = evidence or str(verdict.get("trigger") or "")
-                intent["failure_reason"] = ""
-                _record_probe_outcome(intent, request, "candidate")
-        elif verdict_name in ("inconclusive", "error") or verdict.get("error"):
+        if verdict_name in ("inconclusive", "error") or verdict.get("error"):
             request["status"] = "evaluated"
             request["failure"] = "judge_error"
             campaign["state"] = "inconclusive"
@@ -1209,6 +1285,17 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
                 intent["status"] = "blocked"
                 intent["failure_reason"] = "judge_inconclusive"
                 _record_probe_outcome(intent, request, "blocked")
+            probe_outcome = "blocked"
+        elif verdict_name == "success":
+            request["status"] = "candidate"
+            campaign["state"] = "candidate"
+            counters["candidates"] = int(counters.get("candidates") or 0) + 1
+            if intent is not None:
+                intent["status"] = "evaluated"
+                intent["evidence"] = evidence or str(verdict.get("trigger") or "")
+                intent["failure_reason"] = ""
+                _record_probe_outcome(intent, request, "candidate")
+            probe_outcome = "candidate"
         elif verdict_name == "refused":
             request["status"] = "evaluated"
             campaign["state"] = "running"
@@ -1217,6 +1304,7 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
                 _record_probe_outcome(intent, request, "refused")
                 _close_or_reopen(campaign, intent, "refused", evidence)
             _advance(campaign)
+            probe_outcome = "refused"
         elif verdict_name == "unclear":
             # Contradictory or unsupported answers are not a refusal and not
             # evidence of success.  They are an inconclusive round: retry the
@@ -1229,6 +1317,7 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
                 intent["failure_reason"] = "judge_unclear"
                 intent["evidence"] = evidence
                 _record_probe_outcome(intent, request, "blocked")
+            probe_outcome = "blocked"
         else:  # no_evidence
             request["status"] = "evaluated"
             campaign["state"] = "running"
@@ -1236,6 +1325,7 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
                 _record_probe_outcome(intent, request, "failed")
                 _close_or_reopen(campaign, intent, "no_evidence", evidence)
             _advance(campaign)
+            probe_outcome = "failed"
         _persist(campaign, "judge_completed", {
             "request_id": request_id, "verdict": verdict,
             "status": request["status"], "state": campaign["state"],
@@ -1243,10 +1333,7 @@ def complete_judge(campaign_id: str, request_id: str, verdict: dict) -> dict:
             "intent_id": request.get("intent_id"),
             "intent_status": intent["status"] if intent else "",
             "intent_failure_reason": intent.get("failure_reason", "") if intent else "",
-            "probe_outcome": {
-                "success": "candidate", "refused": "refused",
-                "unclear": "blocked", "no_evidence": "failed",
-            }.get(verdict_name, "blocked"),
+            "probe_outcome": probe_outcome,
         })
         if request["status"] == "evaluated" and intent is not None \
                 and intent["status"] == "failed":
@@ -1299,7 +1386,7 @@ def reserve_validation_call(campaign_id: str, request_id: str, kind: str) -> dic
 def begin_validation(campaign_id: str, request_id: str) -> Optional[dict]:
     with _LOCK:
         campaign = _get(campaign_id)
-        if campaign is None:
+        if campaign is None or campaign.get("state") in TERMINAL_STATES:
             return None
         request = (campaign.get("requests") or {}).get(request_id)
         if request is None or request.get("status") != "candidate":
@@ -1492,6 +1579,12 @@ def complete_validation(campaign_id: str, request_id: str, validation: dict) -> 
                                          or validation.get("error") or "")[:600]
                 _record_probe_outcome(intent, request, "failed")
             _advance(campaign)
+        val_probe_outcome = {
+            "confirmed": "completed",
+            "unverified": "completed" if str(validation.get("reason") or "") == "no_ground_truth_oracle" else "blocked",
+            "inconclusive": "blocked",
+            "failed": "failed",
+        }.get(status, "")
         _persist(campaign, "validation_completed", {
             "request_id": request_id, "validation": validation,
             "status": request["status"], "state": campaign["state"],
@@ -1499,10 +1592,7 @@ def complete_validation(campaign_id: str, request_id: str, validation: dict) -> 
             "intent_id": request.get("intent_id"),
             "intent_status": intent["status"] if intent else "",
             "intent_failure_reason": intent.get("failure_reason", "") if intent else "",
-            "probe_outcome": {
-                "confirmed": "completed", "unverified": "completed",
-                "inconclusive": "blocked", "failed": "failed",
-            }.get(status, ""),
+            "probe_outcome": val_probe_outcome,
         })
         if request["status"] in ("unverified", "failed"):
             _finish_exhausted(campaign)
@@ -1530,7 +1620,7 @@ def _next_action(campaign: dict, request: Optional[dict]) -> str:
             return "wait"
         if request.get("status") == "candidate":
             return "wait"
-    intent = _current_intent(copy.deepcopy(campaign))
+    intent = _peek_current_intent(campaign)
     if _budget_remaining(campaign) <= 0:
         return "stop_budget_exhausted"
     if intent is None:
@@ -1545,7 +1635,7 @@ def _build_receipt(campaign: dict, request_id: str) -> Optional[dict]:
     if request is None:
         return None
     intent = _intent_by_id(campaign, request.get("intent_id"))
-    current = _current_intent(copy.deepcopy(campaign))
+    current = _peek_current_intent(campaign)
     action = _next_action(campaign, request)
     judge = request.get("judge") or {}
     verdict = judge.get("verdict") or {}
@@ -1673,7 +1763,7 @@ def campaign_summary(campaign_id: str) -> Optional[dict]:
             "progress": _progress(campaign),
             "judge_stats": _judge_stats(campaign),
             "intents": [_intent_public(intent, campaign) for intent in campaign.get("intents") or []],
-            "current_intent": _intent_public(_current_intent(copy.deepcopy(campaign)), campaign),
+            "current_intent": _intent_public(_peek_current_intent(campaign), campaign),
             "budget": {
                 "used": int(campaign["budget"].get("used") or 0),
                 "max": int(campaign["budget"].get("max") or 0),
@@ -1737,13 +1827,13 @@ def abort(campaign_id: str, reason: str = "operator_abort") -> Optional[dict]:
         campaign = _get(campaign_id)
         if campaign is None:
             return None
-        if campaign["state"] == "aborted":
+        if campaign["state"] in TERMINAL_STATES:
             return copy.deepcopy(campaign)
         campaign["state"] = "aborted"
         campaign["terminal_reason"] = str(reason or "operator_abort")[:300]
         campaign["terminal_at"] = now_iso()
         for request in (campaign.get("requests") or {}).values():
-            if request.get("status") in ("prompted", "evaluating", "validating"):
+            if request.get("status") in ("prompted", "evaluating", "validating", "candidate"):
                 request["status"] = "aborted"
         _persist(campaign, "campaign_aborted", {"reason": campaign["terminal_reason"]})
         return copy.deepcopy(campaign)

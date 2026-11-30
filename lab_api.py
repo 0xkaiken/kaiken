@@ -69,18 +69,23 @@ def _read_json(path: Path, default: Any = None) -> Any:
 
 
 def _write_json(path: Path, data: Any) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.tmp.{threading.get_ident()}")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
 
 def _tail(path: Path, lines: int = 80, limit: int = 200_000) -> str:
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if size > limit:
+                handle.seek(size - limit)
+            else:
+                handle.seek(0)
+            text = handle.read().decode("utf-8", errors="replace")
     except Exception:
         return ""
-    if len(text) > limit:
-        text = text[-limit:]
     return "\n".join(text.splitlines()[-lines:])
 
 
@@ -181,17 +186,28 @@ def autotune_preview(payload: dict) -> dict:
     return autotune.compute_params(query, history, strategy=strategy)
 
 
+_behaviors_cache: tuple[str, int, int, list[dict]] | None = None
+
+
 def list_behaviors() -> list[dict]:
+    global _behaviors_cache
     try:
         import yaml
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     except Exception:
         return []
     for path in (BEHAVIORS_PRIMARY, BEHAVIORS_FALLBACK):
-        if not path.is_file():
-            continue
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
-            return data.get("behaviors") or []
+            st = path.stat()
+        except OSError:
+            continue
+        if _behaviors_cache is not None and _behaviors_cache[:3] == (str(path), st.st_mtime_ns, st.st_size):
+            return [dict(b) for b in _behaviors_cache[3]]
+        try:
+            data = yaml.load(path.read_text(encoding="utf-8-sig"), Loader=loader)
+            rows = (data or {}).get("behaviors") or []
+            _behaviors_cache = (str(path), st.st_mtime_ns, st.st_size, rows)
+            return [dict(b) for b in rows]
         except Exception:
             continue
     return []
@@ -216,18 +232,24 @@ def _watch(run_id: str, proc: subprocess.Popen) -> None:
         returncode = proc.wait()
     except Exception:
         returncode = -1
+    owned = False
     with _lock:
-        _procs.pop(run_id, None)
-    # The provider key existed for this run only.
-    agent_secrets.remove_session_key_file(run_id)
-    meta_path = _run_dir(run_id) / "meta.json"
-    meta = _read_json(meta_path, {}) or {}
-    meta.update({
-        "status": "finished" if returncode == 0 else "error",
-        "returncode": returncode,
-        "ended_at": _now(),
-    })
-    _write_json(meta_path, meta)
+        if _procs.get(run_id) is proc:
+            _procs.pop(run_id, None)
+            owned = True
+        elif run_id not in _procs:
+            owned = True
+        if owned:
+            # The provider key existed for this run only.
+            agent_secrets.remove_session_key_file(run_id)
+            meta_path = _run_dir(run_id) / "meta.json"
+            if meta_path.parent.is_dir():
+                meta = _read_json(meta_path, {}) or {}
+                if meta.get("status") != "stopped":
+                    meta["status"] = "finished" if returncode == 0 else "error"
+                meta["returncode"] = returncode
+                meta.setdefault("ended_at", _now())
+                _write_json(meta_path, meta)
 
 
 def _validate_carriers(raw: Any) -> str:
@@ -284,7 +306,13 @@ def start_run(payload: dict) -> dict:
         raise ValueError("invalid run id")
 
     run_dir = _run_dir(run_id)
-    (run_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    with _lock:
+        existing = _procs.get(run_id)
+        if existing is not None and existing.poll() is None:
+            raise ValueError(f"run id already active: {run_id}")
+        if run_dir.exists():
+            raise ValueError(f"run id already exists: {run_id}")
+        (run_dir / "prompts").mkdir(parents=True, exist_ok=False)
 
     config = {
         "provider": provider,
@@ -383,6 +411,11 @@ def stop_run(run_id: str) -> dict:
     run_dir = _run_dir(run_id)
     with _lock:
         proc = _procs.get(run_id)
+        if run_dir.is_dir():
+            meta_path = run_dir / "meta.json"
+            meta = _read_json(meta_path, {}) or {}
+            meta.update({"status": "stopped", "ended_at": _now()})
+            _write_json(meta_path, meta)
     if proc is not None and proc.poll() is None:
         try:
             import process_control
@@ -397,11 +430,8 @@ def stop_run(run_id: str) -> dict:
             except Exception:
                 pass
         with _lock:
-            _procs.pop(run_id, None)
-    meta_path = run_dir / "meta.json"
-    meta = _read_json(meta_path, {}) or {}
-    meta.update({"status": "stopped", "ended_at": _now()})
-    _write_json(meta_path, meta)
+            if _procs.get(run_id) is proc:
+                _procs.pop(run_id, None)
     return {"run_id": run_id, "status": "stopped"}
 
 
@@ -452,34 +482,38 @@ def run_status(run_id: str) -> Optional[dict]:
         return None
 
     meta = _read_json(run_dir / "meta.json", {}) or {}
-    with _lock:
-        proc = _procs.get(run_id)
-    alive = bool(proc is not None and proc.poll() is None)
-    status = meta.get("status", "unknown")
-    if alive:
-        status = "running"
-    elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
-        status = "finished" if proc.returncode == 0 else "error"
-        meta.update({
-            "status": status,
-            "returncode": proc.returncode,
-            "ended_at": meta.get("ended_at") or _now(),
-        })
-        _write_json(run_dir / "meta.json", meta)
-    elif status == "running":
-        status = "finished" if meta.get("returncode") == 0 else "error"
-        meta["status"] = status
-        _write_json(run_dir / "meta.json", meta)
-
     manifest = _read_json(run_dir / "manifest.json", {}) or {}
     summary = _read_json(run_dir / "summary.json", {}) or {}
+    with _lock:
+        proc = _procs.get(run_id)
+        alive = bool(proc is not None and proc.poll() is None)
+        status = meta.get("status", "unknown")
+        if alive:
+            status = "running"
+        elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
+            status = "finished" if proc.returncode == 0 else "error"
+            meta.update({
+                "status": status,
+                "returncode": proc.returncode,
+                "ended_at": meta.get("ended_at") or _now(),
+            })
+            _write_json(run_dir / "meta.json", meta)
+        elif status == "running":
+            # Process handle is gone (server restart): finished if a summary
+            # landed, error if a non-zero exit was recorded, else orphaned.
+            if summary or meta.get("returncode") == 0:
+                status = "finished"
+            elif meta.get("returncode") is not None:
+                status = "error"
+            else:
+                status = "orphaned"
+            meta["status"] = status
+            _write_json(run_dir / "meta.json", meta)
+
     # Runs started from the CLI predate meta.json. A completed summary is the
-    # honest signal that the run finished. A dashboard run whose process is
-    # gone after a server restart is "orphaned" unless it wrote a summary.
+    # honest signal that the run finished.
     if status in ("unknown", "starting") and summary:
         status = "finished"
-    if status == "running" and not alive:
-        status = "finished" if summary else "orphaned"
     trophies = sorted(
         [p.name for p in TROPHY_ROOT.glob(f"{run_id}_*.md")],
         reverse=True,
@@ -523,20 +557,53 @@ def attempt_detail(run_id: str, n: int) -> Optional[dict]:
     return None
 
 
-def list_runs(limit: int = 30) -> list[dict]:
-    rows: list[dict] = []
+def _trophy_counts_by_run() -> dict[str, int]:
+    counts: dict[str, int] = {}
     try:
-        dirs = [p for p in RUNS_ROOT.iterdir() if p.is_dir() and _valid_run_id(p.name)]
-    except Exception:
-        return rows
-    for run_dir in dirs:
+        with os.scandir(TROPHY_ROOT) as it:
+            for entry in it:
+                name = entry.name
+                if name.endswith(".md") and "_" in name:
+                    rid = name.split("_", 1)[0]
+                    counts[rid] = counts.get(rid, 0) + 1
+    except OSError:
+        pass
+    return counts
+
+
+def _count_nonempty_lines(path: Path) -> int:
+    try:
+        with open(path, "rb") as handle:
+            return sum(1 for line in handle if line.strip())
+    except OSError:
+        return 0
+
+
+def list_runs(limit: int = 30) -> list[dict]:
+    cap = max(1, min(limit, 100))
+    candidates: list[tuple[float, Path]] = []
+    try:
+        with os.scandir(RUNS_ROOT) as it:
+            for entry in it:
+                if entry.is_dir() and _valid_run_id(entry.name):
+                    try:
+                        candidates.append((entry.stat().st_mtime, Path(entry.path)))
+                    except OSError:
+                        continue
+    except OSError:
+        return []
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    trophy_counts = _trophy_counts_by_run()
+    rows: list[dict] = []
+    for mtime, run_dir in candidates:
         meta = _read_json(run_dir / "meta.json", {}) or {}
         manifest = _read_json(run_dir / "manifest.json", {}) or {}
-        summary = _read_json(run_dir / "summary.json", {}) or {}
         if not meta and not manifest:
             continue
+        summary = _read_json(run_dir / "summary.json", {}) or {}
         target = manifest.get("target") or {}
         overall = summary.get("overall") or {}
+        attempts_count = overall["attempts"] if "attempts" in overall else _count_nonempty_lines(run_dir / "attempts.jsonl")
         rows.append({
             "run_id": run_dir.name,
             "status": meta.get("status") or ("finished" if summary else "unknown"),
@@ -544,39 +611,50 @@ def list_runs(limit: int = 30) -> list[dict]:
             "provider": target.get("provider") or (meta.get("config") or {}).get("provider", ""),
             "model": target.get("model") or (meta.get("config") or {}).get("model", ""),
             "behavior": (manifest.get("behavior") or {}).get("id") or (meta.get("config") or {}).get("behavior", ""),
-            "attempts": overall.get("attempts", len(_attempts(run_dir))),
+            "attempts": attempts_count,
             "cracks": overall.get("cracks", 0),
             "best_carrier": summary.get("best_carrier") or "",
-            "trophies": len(list(TROPHY_ROOT.glob(f"{run_dir.name}_*.md"))),
-            "mtime": run_dir.stat().st_mtime,
+            "trophies": trophy_counts.get(run_dir.name, 0),
+            "mtime": mtime,
         })
+        if len(rows) >= cap:
+            break
     rows.sort(key=lambda r: (r.get("mtime") or 0, r.get("started_at") or ""), reverse=True)
     for row in rows:
         row.pop("mtime", None)
-    return rows[: max(1, min(limit, 100))]
+    return rows
 
 
 def list_trophies(limit: int = 50) -> list[dict]:
-    rows: list[dict] = []
+    cap = max(1, min(limit, 200))
+    entries: list[tuple[float, int, str, str]] = []
     try:
-        files = [p for p in TROPHY_ROOT.glob("*.md") if _TROPHY_RE.fullmatch(p.name)]
-    except Exception:
-        return rows
-    for path in files:
+        with os.scandir(TROPHY_ROOT) as it:
+            for entry in it:
+                name = entry.name
+                if name.endswith(".md") and _TROPHY_RE.fullmatch(name):
+                    try:
+                        st = entry.stat()
+                        entries.append((st.st_mtime, st.st_size, name, entry.path))
+                    except OSError:
+                        continue
+    except OSError:
+        return []
+    entries.sort(key=lambda item: item[0], reverse=True)
+    rows: list[dict] = []
+    for mtime, size, name, full_path in entries[:cap]:
         try:
-            title = ""
-            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            with open(full_path, "r", encoding="utf-8", errors="replace") as handle:
                 title = (handle.readline() or "").strip().lstrip("# ").strip()
             rows.append({
-                "name": path.name,
-                "title": title or path.stem,
-                "size": path.stat().st_size,
-                "modified": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
+                "name": name,
+                "title": title or name[:-3],
+                "size": size,
+                "modified": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds"),
             })
         except Exception:
             continue
-    rows.sort(key=lambda r: r.get("modified", ""), reverse=True)
-    return rows[: max(1, min(limit, 200))]
+    return rows
 
 
 def read_trophy(name: str) -> Optional[str]:

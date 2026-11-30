@@ -11,7 +11,6 @@ Usage:
 Requires: anthropic SDK, macOS with screencapture + cliclick
 """
 
-import anthropic
 import argparse
 import base64
 import json
@@ -557,6 +556,7 @@ Sail toward the volcano. Fortes fortuna iuvat. \U0001F409"""
 
 def run_agent(task: str, model: str = DEFAULT_MODEL, max_turns: int = DEFAULT_MAX_TURNS):
     """Run the computer use agent loop."""
+    import anthropic
     global SCREEN_POINTS_W, SCREEN_POINTS_H
     client = anthropic.Anthropic()
 

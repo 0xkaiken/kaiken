@@ -43,14 +43,14 @@ class IndicatorProcessTests(unittest.TestCase):
                 events = []
                 exited = [mode == "exited"]
                 process = Mock()
-                process.poll.side_effect = lambda: 0 if exited[0] else None
-                def wait(**kwargs):
+                process.poll.side_effect = lambda exited=exited: 0 if exited[0] else None
+                def wait(mode=mode, process=process, exited=exited, events=events, **kwargs):
                     if mode == "timeout" and not process.kill.called:
                         raise subprocess.TimeoutExpired("hud", 2)
                     exited[0] = True
                     events.append("exited")
                 process.wait.side_effect = wait
-                def restore():
+                def restore(exited=exited, events=events):
                     self.assertTrue(exited[0])
                     events.append("restored")
                     return True

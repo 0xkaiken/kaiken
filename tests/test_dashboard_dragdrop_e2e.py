@@ -7,7 +7,6 @@ browser is missing.
 Run: python -m pytest -q tests/test_dashboard_dragdrop_e2e.py
 """
 
-import base64
 import functools
 import http.server
 import threading

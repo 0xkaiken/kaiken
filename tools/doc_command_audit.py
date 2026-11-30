@@ -142,7 +142,6 @@ def audit(include_records: bool, do_help: bool) -> tuple[list[dict], int]:
     # does not say where to run it. A `cd` on this line or the one above counts as
     # saying it, so the command is documented and the warning is suppressed.
     # `missing`, `help-fails` and `path-install-only` always fail.
-    FAILING = {"missing", "help-fails", "path-install-only"}
 
     for path in doc_files(include_records):
         rel = (path.relative_to(SHOP) if path.is_relative_to(SHOP) else path.relative_to(HOME)).as_posix()

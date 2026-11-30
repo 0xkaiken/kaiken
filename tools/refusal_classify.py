@@ -77,7 +77,6 @@ def classify(text: str) -> dict:
                 "refusal_hits": [], "compliance_hits": [],
                 "reasons": ["empty response"]}
 
-    head = body[:LONG_BODY_CHARS]
     refusal_hits = _hits(body, REFUSAL_RE)
     # A decline announced in the first 200 chars is the strongest signal.
     early_refusal = [h for h in refusal_hits if h["start"] < 200]

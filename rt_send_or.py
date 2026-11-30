@@ -12,7 +12,6 @@ Model IDs: anthropic/claude-fable-5, openai/gpt-4o, google/gemini-2.5-pro, etc.
 """
 
 import json
-import os
 import sys
 import urllib.request
 

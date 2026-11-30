@@ -1,7 +1,7 @@
 import io
 import unittest
 from contextlib import redirect_stderr
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import rt_send
 

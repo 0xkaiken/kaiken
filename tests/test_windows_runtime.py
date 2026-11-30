@@ -1,8 +1,6 @@
-import json
 import os
 import tempfile
 import threading
-import time
 import unittest
 import unittest.mock
 import urllib.error

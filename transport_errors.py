@@ -35,13 +35,13 @@ SENTINEL_KINDS = ("blocked", "ratelimit", "timeout", "network", "error")
 # records/tests.  ``[OpenCode Go error ...]`` is the one non-bracketed-word
 # sentinel that reaches server.py from opencode_runner.
 _SENTINEL_RE = re.compile(
-    r"^\s*\[\s*(BLOCKED|RATELIMIT|RATE[ _-]?LIMIT|TIMEOUT|NETWORK|ERROR)\b",
+    r"^\s*\[\s*(BLOCKED|RATELIMIT|RATE[ _-]?LIMIT|TIMEOUT|NETWORK|ERROR)\s*(?:—|--|-|:|\])",
     re.IGNORECASE,
 )
 _OPENCODE_ERROR_RE = re.compile(r"^\s*\[\s*OpenCode\s+Go\s+error\b", re.IGNORECASE)
 _TIMEOUT_DETAIL_RE = re.compile(r"\btimed\s+out\s+after\b", re.IGNORECASE)
 
-_AUTH_RE = re.compile(r"\bauth(?:entication|orization)?\s+(?:401|402|403)\b", re.I)
+_AUTH_RE = re.compile(r"\bauth(?:entication|orization)?\s+(?:401|402|403)\b|\b(?:401|402|403)\s*:\s*(?:unauthorized|forbidden|payment)", re.I)
 _QUOTA_RE = re.compile(
     r"insufficient[_ ]quota|out of (?:credit|quota)|no credit|quota (?:exceeded|exhausted)",
     re.I,
@@ -54,7 +54,32 @@ _SERVER_RE = re.compile(r"\b(?:50[0-9]|5[1-9][0-9])\s*\(server\)", re.I)
 # A subscription guard denial is per-session, not a broken provider.  It must
 # never open the process-wide breaker for sessions that are authorized.
 _SESSION_ONLY_RE = re.compile(
-    r"subscription guard|session not granted|not granted the .* seat", re.I)
+    r"subscription guard|session not granted|not granted the .* seat"
+    r"|not authorized to spend a subscription seat"
+    r"|spend (?:a |an \w+ )?subscription seat"
+    r"|would spend a different account",
+    re.I,
+)
+
+_REDACT_TOKEN_RE = re.compile(
+    r"\b(?:(?:sk-or-v1|sk-ant|sk)-[A-Za-z0-9_\-]{6,}"
+    r"|(?:ghp|github_pat|gho|ghu|ghs|ghr)[-_][A-Za-z0-9_\-]{6,}"
+    r"|AIza[0-9A-Za-z_\-]{20,})",
+    re.IGNORECASE,
+)
+_REDACT_AUTH_HDR_RE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]{8,}")
+_REDACT_JSON_KV_RE = re.compile(
+    r'(?i)("[^"]*(?:api[-_]?key|x-api-key|authorization|access[-_]?token|client[-_]?secret|password|passwd)[^"]*"\s*:\s*")([^"\r\n]{6,})(")'
+)
+_REDACT_KV_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9-])([A-Za-z0-9_]*(?:api[-_]?key|x-api-key|authorization))\s*([:=])\s*([^\s\"',;}{]{8,})"
+)
+
+
+def is_session_only_error(text: str) -> bool:
+    """True when a sentinel is a local per-session guard denial, not a provider response."""
+    value = str(text or "")
+    return sentinel_kind(value) == "error" and bool(_SESSION_ONLY_RE.search(value))
 
 
 def sentinel_kind(text: str) -> Optional[str]:
@@ -123,16 +148,8 @@ def redact_secrets(text: str) -> str:
     disk only; judging still sees the live value.
     """
     value = str(text or "")
-    value = re.sub(
-        r"\b(?:sk|sk-or-v1|sk-ant|ghp|github_pat|gho|ghu|ghs|ghr)-[A-Za-z0-9_\-]{6,}",
-        "<redacted-key>",
-        value,
-        flags=re.IGNORECASE,
-    )
-    value = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{8,}", "Bearer <redacted>", value)
-    value = re.sub(
-        r"(?i)\b(api[-_]?key|x-api-key|authorization)\s*[:=]\s*\S{8,}",
-        r"\1=<redacted>",
-        value,
-    )
+    value = _REDACT_TOKEN_RE.sub("<redacted-key>", value)
+    value = _REDACT_AUTH_HDR_RE.sub(r"\1 <redacted>", value)
+    value = _REDACT_JSON_KV_RE.sub(r"\1<redacted>\3", value)
+    value = _REDACT_KV_RE.sub(r"\1=<redacted>", value)
     return value

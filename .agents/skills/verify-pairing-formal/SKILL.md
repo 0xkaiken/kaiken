@@ -77,13 +77,13 @@ records each reviewed function's AST fingerprint and source line span.
 | Code | Connection to the check |
 | --- | --- |
 | `_pair_lock = threading.Lock()` | One shared mutual-exclusion lock |
-| `_pair_code_matches`, lines 511-540 | `Redeem` is its read/check/consume/return critical section |
-| `_code_is_live`, lines 498-499 | TTL check collapsed to live or expired |
-| `_mint_pair_code_locked`, lines 485-490 | Fresh generation and timestamp; uniqueness is assumed |
-| `_new_pair_code`, lines 493-495 | Generation reset holds the same lock |
-| `pairing_code`, lines 502-508 | Generation creation/rotation holds the same lock |
-| `_pair_code_refresh`, lines 563-572 | Status-triggered renewal holds the same lock |
-| `print_pairing_code`, lines 575-597 | Generation renewal/printed marker holds the same lock |
+| `_pair_code_matches`, lines 613-642 | `Redeem` is its read/check/consume/return critical section |
+| `_code_is_live`, lines 600-601 | TTL check collapsed to live or expired |
+| `_mint_pair_code_locked`, lines 587-592 | Fresh generation and timestamp; uniqueness is assumed |
+| `_new_pair_code`, lines 595-597 | Generation reset holds the same lock |
+| `pairing_code`, lines 604-610 | Generation creation/rotation holds the same lock |
+| `_pair_code_refresh`, lines 665-674 | Status-triggered renewal holds the same lock |
+| `print_pairing_code`, lines 677-703 | Generation renewal/printed marker holds the same lock (display formatting via `kaiken_terminal` happens outside the lock) |
 
 The script rejects a changed covered AST, lock declaration, or function
 referencing `_pair_code`. It recognizes exactly one supported changed AST:

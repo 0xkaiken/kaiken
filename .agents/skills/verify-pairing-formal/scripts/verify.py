@@ -154,7 +154,7 @@ def check(source_path, out):
     command = ["java", "-Xmx256m", "-XX:+UseParallelGC", "-cp", str(jar()), "tlc2.TLC", "-workers", "1", "-fp", "0", "-seed", "1", "-config", "Pairing.cfg", "Pairing.tla"]
     with (out / "tlc.out").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=out, stdout=log, stderr=subprocess.STDOUT, timeout=45)
-    text = (out / "tlc.out").read_text(encoding="utf-8")
+    text = (out / "tlc.out").read_text(encoding="utf-8", errors="replace")
     if result.returncode == 0 and "Model checking completed. No error has been found." in text:
         outcome = "pass"
     elif "Invariant AtMostOneRedemption is violated" in text:

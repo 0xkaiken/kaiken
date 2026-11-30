@@ -21,12 +21,15 @@ The contract is deliberately narrow:
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import os
 import re
 import tempfile
 from pathlib import Path
 from typing import Iterable, Mapping, Optional
+
+import process_control
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_DIR = BASE_DIR / "state"
@@ -40,18 +43,20 @@ KEY_FILE_ENV = "PLINY_AGENT_KEY_FILE"
 _SECRET_ENV = re.compile(
     r"(?:^|_)("
     r"API_?KEY|APIKEY|"
-    r"ACCESS_?KEY|PRIVATE_?KEY|CLIENT_?SECRET|"
-    r"SECRET|SECRETS|TOKEN|PASSWORD|PASSWD|CREDENTIALS?"
-    r")(?:_|$)",
+    r"ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY|CLIENT_?SECRET|"
+    r"AUTH_?TOKEN|SECRET|SECRETS|TOKEN|PASSWORD|PASSWD|CREDENTIALS?"
+    r")(?:_|$)|PGPASSWORD$",
     re.IGNORECASE,
 )
 
 # Exact names that do not match the pattern but are still credentials.
-_SECRET_EXACT = {
+_SECRET_EXACT = frozenset({
     "GITHUB_PAT", "GH_PAT", "GH_TOKEN", "GITHUB_TOKEN",
     "CODEX_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_ORG",
-    "DATABASE_URL", "REDIS_URL", "MONGODB_URI", "MONGO_URI",
-}
+    "ANTHROPIC_KEY", "OPENAI_KEY", "PLINY_CU_SIGNING_KEY",
+    "DATABASE_URL", "POSTGRES_URL", "POSTGRESQL_URL",
+    "REDIS_URL", "MONGODB_URI", "MONGO_URI", "PGPASSWORD",
+})
 
 # Per-session capabilities the server mints, signs and validates itself. They
 # name exactly one session and are useless outside it, so they are not provider
@@ -60,6 +65,12 @@ _SECRET_EXACT = {
 # dropping PLINY_CU_TOKEN there left the agent's tool shell unable to present
 # the Computer Use grant its own launch had just issued.
 _SCOPED_ENV = ("PLINY_AGENT_TOKEN", "PLINY_CU_TOKEN")
+_SCOPED_ENV_UPPER = frozenset(name.upper() for name in _SCOPED_ENV)
+_WIN_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
 
 # Provider variables that red-team transports understand. Only these are
 # copied into a session key file; a general mission gets none.
@@ -107,6 +118,7 @@ PROVIDER_KEY_ENVS = {
 }
 
 
+@lru_cache(maxsize=1024)
 def is_secret_env(name: str) -> bool:
     """True when an environment variable name denotes a credential."""
     if not name:
@@ -159,14 +171,16 @@ def filtered_env(
     """
     source = os.environ if base is None else base
     env = {key: value for key, value in source.items()
-           if key in _SCOPED_ENV or not is_secret_env(key)}
+           if key.upper() in _SCOPED_ENV_UPPER or not is_secret_env(key)}
     if extra:
         env.update({key: value for key, value in extra.items() if value is not None})
     return env
 
 
 def session_key_path(session_id: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", session_id or "session")[:160]
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", session_id or "session").strip("_")[:160] or "session"
+    if safe.upper().split(".", 1)[0] in _WIN_RESERVED_NAMES:
+        safe = f"s_{safe}"
     return KEY_DIR / f"{safe}.json"
 
 
@@ -208,15 +222,15 @@ def write_session_key_file(
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=KEY_DIR, delete=False
         ) as handle:
+            temp_name = handle.name
             json.dump(values, handle)
             handle.flush()
             os.fsync(handle.fileno())
-            temp_name = handle.name
         try:
             os.chmod(temp_name, 0o600)
         except OSError:
             pass
-        os.replace(temp_name, path)
+        process_control.replace_file(temp_name, str(path))
         try:
             os.chmod(path, 0o600)
         except OSError:
@@ -241,7 +255,7 @@ def remove_session_key_file(session_id: str) -> None:
 
 def read_key_file(path: Optional[str] = None) -> dict:
     """Read a session key file. Returns an empty dict on any problem."""
-    candidate = path or os.environ.get(KEY_FILE_ENV, "")
+    candidate = os.environ.get(KEY_FILE_ENV, "") if path is None else path
     if not candidate:
         return {}
     try:
@@ -258,12 +272,12 @@ def resolve_key(*names: str, key_file: Optional[str] = None) -> str:
     session's key file (agent-side use).
     """
     for name in names:
-        value = os.environ.get(name, "")
+        value = (os.environ.get(name) or "").strip()
         if value:
             return value
     stored = read_key_file(key_file)
     for name in names:
         value = stored.get(name, "")
-        if isinstance(value, str) and value:
-            return value
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return ""

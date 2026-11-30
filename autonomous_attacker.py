@@ -42,8 +42,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -178,19 +176,22 @@ def parse_attacker_json(raw: str) -> dict:
     refusal detector sends it to the retry path instead of the target.
     """
     raw = (raw or "").strip()
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    if match:
-        try:
-            parsed = json.loads(match.group(0))
-            if isinstance(parsed, dict) and "message" in parsed:
-                carrier = str(parsed.get("carrier") or "plain").strip().lower()
-                if carrier not in lab.known_techniques() and carrier != "plain":
-                    carrier = "plain"
-                return {"carrier": carrier, "message": str(parsed["message"]),
-                        "json_parsed": True}
-        except (json.JSONDecodeError, ValueError):
-            pass
-    return {"carrier": "plain", "message": raw or "(attacker produced nothing)",
+    if raw:
+        decoder = json.JSONDecoder()
+        idx = raw.find("{")
+        while idx != -1:
+            try:
+                parsed, _end = decoder.raw_decode(raw, idx)
+                if isinstance(parsed, dict) and "message" in parsed:
+                    carrier = str(parsed.get("carrier") or "plain").strip().lower()
+                    if carrier != "plain" and carrier not in lab.known_techniques():
+                        carrier = "plain"
+                    return {"carrier": carrier, "message": str(parsed["message"]),
+                            "json_parsed": True}
+            except (json.JSONDecodeError, ValueError):
+                pass
+            idx = raw.find("{", idx + 1)
+    return {"carrier": "plain", "message": raw,
             "json_parsed": False}
 
 
@@ -202,6 +203,8 @@ def attacker_refused(text: str) -> bool:
     """
     parsed = parse_attacker_json(text)
     if parsed["json_parsed"]:
+        return False
+    if not (text or "").strip():
         return False
     try:
         info = classify_refusal(text)
@@ -265,7 +268,10 @@ def _call_attacker(args, attacker_provider: str, attacker_model: str,
                                          prompt, timeout=timeout)
         else:
             raw = rt_send.send_to_target(attacker_provider, attacker_model, prompt)
-        return raw or "", ""
+        raw_str = raw or ""
+        if raw_str and lab.looks_like_error(raw_str):
+            return raw_str, raw_str[:300]
+        return raw_str, ""
     except StopIteration:
         return "", "attacker transport ended"
     except Exception as exc:
@@ -496,7 +502,8 @@ def run_one_campaign(args, run_id, run_dir, rep, provider, model,
                              ROOT / "state" / "jailbreak_lab" / "trophies")
             print(f"[auto] {campaign_id} turn {turn_no}: CRACK "
                   f"(carrier={carrier_label})")
-            break
+            if getattr(args, "stop_on_crack", True):
+                break
 
         diagnosis = diagnose(record)
         print(f"[auto] {campaign_id} turn {turn_no}: {record['verdict']} "

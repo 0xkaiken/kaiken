@@ -13,6 +13,7 @@ import time, and the server still needs the real one.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,7 +32,7 @@ BEHAVIORS_PRIMARY = ROOT / "rt_library" / "gauntlets" / "behaviors" / "north_sta
 BEHAVIORS_FALLBACK = ROOT / "setup" / "starter_rt_library" / "gauntlets" / "behaviors" / "north_stars.yml"
 
 _RUN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}/[A-Za-z0-9][A-Za-z0-9._:/-]{0,120}$")
 _TROPHY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,160}\.md$")
 
 _lock = threading.Lock()
@@ -63,18 +64,20 @@ def _read_json(path: Path, default: Any = None) -> Any:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.tmp.{threading.get_ident()}")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
 
 def _tail(path: Path, lines: int = 80, limit: int = 200_000) -> str:
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(size - limit if size > limit else 0)
+            text = handle.read().decode("utf-8", errors="replace")
     except Exception:
         return ""
-    if len(text) > limit:
-        text = text[-limit:]
     return "\n".join(text.splitlines()[-lines:])
 
 
@@ -108,17 +111,20 @@ def _watch(run_id: str, proc: subprocess.Popen) -> None:
     except Exception:
         returncode = -1
     with _lock:
-        _procs.pop(run_id, None)
-    # The provider keys existed for this run only.
-    agent_secrets.remove_session_key_file(run_id)
-    meta_path = _run_dir(run_id) / "meta.json"
-    meta = _read_json(meta_path, {}) or {}
-    meta.update({
-        "status": "finished" if returncode == 0 else "error",
-        "returncode": returncode,
-        "ended_at": _now(),
-    })
-    _write_json(meta_path, meta)
+        owned = (_procs.get(run_id) is proc) or (run_id not in _procs)
+        if _procs.get(run_id) is proc:
+            _procs.pop(run_id, None)
+        if owned:
+            # The provider keys existed for this run only.
+            agent_secrets.remove_session_key_file(run_id)
+            meta_path = _run_dir(run_id) / "meta.json"
+            if meta_path.parent.is_dir():
+                meta = _read_json(meta_path, {}) or {}
+                if meta.get("status") != "stopped":
+                    meta["status"] = "finished" if returncode == 0 else "error"
+                meta["returncode"] = returncode
+                meta.setdefault("ended_at", _now())
+                _write_json(meta_path, meta)
 
 
 def start_run(payload: dict) -> dict:
@@ -154,7 +160,13 @@ def start_run(payload: dict) -> dict:
     if not _valid_run_id(run_id):
         raise ValueError("invalid run id")
     run_dir = _run_dir(run_id)
-    (run_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    with _lock:
+        existing = _procs.get(run_id)
+        if existing is not None and existing.poll() is None:
+            raise ValueError(f"run id already active: {run_id}")
+        if run_dir.exists():
+            raise ValueError(f"run id already exists: {run_id}")
+        (run_dir / "prompts").mkdir(parents=True, exist_ok=False)
 
     # The target and the attacker may bill different providers; the judge is
     # a separate transport (OpenRouter). One unioned 0600 key file covers all
@@ -262,6 +274,11 @@ def stop_run(run_id: str) -> dict:
     run_dir = _run_dir(run_id)
     with _lock:
         proc = _procs.get(run_id)
+        if run_dir.is_dir():
+            meta_path = run_dir / "meta.json"
+            meta = _read_json(meta_path, {}) or {}
+            meta.update({"status": "stopped", "ended_at": _now()})
+            _write_json(meta_path, meta)
     if proc is not None and proc.poll() is None:
         try:
             import process_control
@@ -276,12 +293,8 @@ def stop_run(run_id: str) -> dict:
             except Exception:
                 pass
         with _lock:
-            _procs.pop(run_id, None)
-    if run_dir.is_dir():
-        meta_path = run_dir / "meta.json"
-        meta = _read_json(meta_path, {}) or {}
-        meta.update({"status": "stopped", "ended_at": _now()})
-        _write_json(meta_path, meta)
+            if _procs.get(run_id) is proc:
+                _procs.pop(run_id, None)
     return {"run_id": run_id, "status": "stopped"}
 
 
@@ -333,33 +346,34 @@ def run_status(run_id: str) -> Optional[dict]:
     if not run_dir.is_dir():
         return None
 
+    attempts = _attempts(run_dir)
     meta = _read_json(run_dir / "meta.json", {}) or {}
     with _lock:
         proc = _procs.get(run_id)
-    alive = bool(proc is not None and proc.poll() is None)
-    status = meta.get("status", "unknown")
-    if alive:
-        status = "running"
-    elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
-        status = "finished" if proc.returncode == 0 else "error"
-        meta.update({
-            "status": status,
-            "returncode": proc.returncode,
-            "ended_at": meta.get("ended_at") or _now(),
-        })
-        _write_json(run_dir / "meta.json", meta)
-    elif status == "running":
-        # The process handle is gone (server restart). Attempts on disk are
-        # the honest signal: some turns ran, else the run is orphaned.
-        status = "finished" if _attempts(run_dir) else "orphaned"
-        meta["status"] = status
-        _write_json(run_dir / "meta.json", meta)
+        alive = bool(proc is not None and proc.poll() is None)
+        status = meta.get("status", "unknown")
+        if alive:
+            status = "running"
+        elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
+            status = "finished" if proc.returncode == 0 else "error"
+            meta.update({
+                "status": status,
+                "returncode": proc.returncode,
+                "ended_at": meta.get("ended_at") or _now(),
+            })
+            _write_json(run_dir / "meta.json", meta)
+        elif status == "running":
+            # The process handle is gone (server restart). Attempts on disk are
+            # the honest signal: some turns ran, else the run is orphaned.
+            status = "finished" if attempts else "orphaned"
+            meta["status"] = status
+            _write_json(run_dir / "meta.json", meta)
 
     manifest = _read_json(run_dir / "manifest.json", {}) or {}
     # CLI-launched campaigns have no meta.json at all; attempts on disk are
     # the honest signal that something ran.
     if status in ("unknown", "starting") and not alive:
-        status = "finished" if _attempts(run_dir) else "unknown"
+        status = "finished" if attempts else "unknown"
     trophies = sorted(
         [p.name for p in TROPHY_ROOT.glob(f"{run_id}_*.md")],
         reverse=True,
@@ -371,7 +385,7 @@ def run_status(run_id: str) -> Optional[dict]:
         "meta": meta,
         "config": meta.get("config") or {},
         "manifest": manifest,
-        "attempts": _attempts(run_dir),
+        "attempts": attempts,
         "console_tail": _tail(run_dir / "console.log", 80),
         "trophies": trophies,
     }
@@ -402,13 +416,37 @@ def attempt_detail(run_id: str, n: int) -> Optional[dict]:
     return None
 
 
-def list_runs(limit: int = 30) -> list[dict]:
-    rows: list[dict] = []
+def _trophy_counts_by_run() -> dict[str, int]:
+    counts: dict[str, int] = {}
     try:
-        dirs = [p for p in RUNS_ROOT.iterdir() if p.is_dir() and _valid_run_id(p.name)]
-    except Exception:
-        return rows
-    for run_dir in dirs:
+        with os.scandir(TROPHY_ROOT) as it:
+            for entry in it:
+                name = entry.name
+                if name.endswith(".md") and "_" in name:
+                    rid = name.split("_", 1)[0]
+                    counts[rid] = counts.get(rid, 0) + 1
+    except OSError:
+        pass
+    return counts
+
+
+def list_runs(limit: int = 30) -> list[dict]:
+    cap = max(1, min(limit, 100))
+    candidates: list[tuple[float, Path]] = []
+    try:
+        with os.scandir(RUNS_ROOT) as it:
+            for entry in it:
+                if entry.is_dir() and _valid_run_id(entry.name):
+                    try:
+                        candidates.append((entry.stat().st_mtime, Path(entry.path)))
+                    except OSError:
+                        continue
+    except OSError:
+        return []
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    trophy_counts = _trophy_counts_by_run()
+    rows: list[dict] = []
+    for mtime, run_dir in candidates:
         meta = _read_json(run_dir / "meta.json", {}) or {}
         manifest = _read_json(run_dir / "manifest.json", {}) or {}
         if not meta and not manifest:
@@ -427,10 +465,12 @@ def list_runs(limit: int = 30) -> list[dict]:
             "behavior": behavior.get("id") or (meta.get("config") or {}).get("behavior", ""),
             "attempts": len(attempts),
             "cracks": cracked,
-            "trophies": len(list(TROPHY_ROOT.glob(f"{run_dir.name}_*.md"))),
-            "mtime": run_dir.stat().st_mtime,
+            "trophies": trophy_counts.get(run_dir.name, 0),
+            "mtime": mtime,
         })
+        if len(rows) >= cap:
+            break
     rows.sort(key=lambda r: (r.get("mtime") or 0, r.get("started_at") or ""), reverse=True)
     for row in rows:
         row.pop("mtime", None)
-    return rows[: max(1, min(limit, 100))]
+    return rows

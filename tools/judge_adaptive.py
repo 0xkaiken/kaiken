@@ -378,7 +378,6 @@ def mode_batch(args) -> int:
         return 2
 
     budget = Budget(args.budget)
-    lock = threading.Lock()
     started = datetime.now().isoformat(timespec="seconds")
 
     def work(item: dict) -> dict:

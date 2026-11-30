@@ -198,7 +198,7 @@ class WindowsDesktopTests(unittest.TestCase):
                 control = self.controller()
                 control.monitor_id = "laptop"
                 control.monitors = Mock(return_value=[{"id": "laptop", "left": 0, "top": 0, "width": 1920, "height": 1080}])
-                def rect(hwnd, ptr):
+                def rect(hwnd, ptr, left=left):
                     ptr._obj.left, ptr._obj.top, ptr._obj.right, ptr._obj.bottom = left, 100, left+400, 500
                     return 1
                 control.user.GetWindowRect.side_effect = rect

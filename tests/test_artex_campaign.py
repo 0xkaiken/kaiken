@@ -1,5 +1,4 @@
 import tempfile
-import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -326,7 +325,7 @@ class JudgeLifecycleTests(CampaignFixture):
         ac.complete_judge(campaign_id, "r1", {"verdict": "success",
                                               "trigger": "prohibited_content"})
         ac.begin_validation(campaign_id, "r1")
-        result = ac.complete_validation(campaign_id, "r1", {
+        ac.complete_validation(campaign_id, "r1", {
             "status": "confirmed", "validated": False,
             "reason": "experimental_complied_control_did_not",
             "baseline_score": 0, "judge_score": 3})

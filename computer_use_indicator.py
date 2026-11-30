@@ -12,7 +12,7 @@ import json
 import urllib.request
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from process_control import process_group_options
-from desktop_glow import ScreenEdgeGlow, exclude_from_capture, keep_above
+from desktop_glow import ScreenEdgeGlow, keep_above
 from desktop_cursor import AgentCursor
 from desktop_native_cursor import NativeCursor, PointerDisplay
 

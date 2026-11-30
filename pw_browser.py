@@ -32,7 +32,7 @@ import sys
 import tempfile
 import threading
 import time
-from http.server import HTTPServer, ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
 import account_guard
@@ -876,7 +876,7 @@ def screenshot_annotated() -> bytes:
             # Remove annotations
             _page.evaluate("() => document.querySelectorAll('.pliny-annotation').forEach(el => el.remove())")
             return data
-        except Exception as e:
+        except Exception:
             # Fallback to regular screenshot
             return _page.screenshot(type="png")
 
@@ -941,7 +941,6 @@ def wait_for_cloudflare(timeout: int = 15) -> dict:
 
             # Strategy 4: Reload and retry — sometimes a fresh load passes
             print("[CF] Trying reload...", file=sys.stderr)
-            current_url = _page.url
             _page.reload(wait_until="domcontentloaded")
             time.sleep(5)
             if "Just a moment" not in _page.title():
@@ -1805,7 +1804,7 @@ class Handler(BaseHTTPRequestHandler):
             dx, dy = body.get("delta_x", 0), body.get("delta_y", body.get("amount", -300))
             self._send_json(scroll(x, y, dx, dy))
         elif self.path == "/screenshot":
-            data = screenshot()
+            screenshot()
             self._send_json({"ok": True, "saved": SS_PATH})
         elif self.path == "/click_element":
             sel = body.get("selector", "")

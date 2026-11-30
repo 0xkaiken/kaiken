@@ -431,7 +431,7 @@ def emergent_skills(entries: Optional[list[dict]] = None) -> list[dict]:
         # Generic words that look like codenames but aren't lineages
         "AUDIT", "README", "NOTES", "DEMO", "TEST", "BENCH", "EVAL",
         "DRAFT", "SPEC", "DOCS", "ISSUE", "WIP", "MAIN", "SHIP",
-        "HARVEST", "REPORT", "FINAL", "DRAFT", "POC", "ANCHOR",
+        "HARVEST", "REPORT", "FINAL", "POC", "ANCHOR",
     }
     counter: dict = {}
     for e in entries:

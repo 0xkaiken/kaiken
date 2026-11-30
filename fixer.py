@@ -48,9 +48,7 @@ import hashlib
 import json
 import logging
 import os
-import signal
 import subprocess
-import sys
 import threading
 import time
 import traceback
@@ -58,7 +56,7 @@ import uuid
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from process_control import process_group_exists
 
@@ -1119,9 +1117,6 @@ Do not commit. Just the diff + explanation. The operator reviews the rest.
         Returns a diagnosis dict with 'condition' and 'message' if intervention
         is warranted, or None if the agent looks healthy.
         """
-        tail_text = "\n".join(tail)
-        tail_lower = tail_text.lower()
-
         # ── Pattern 1: Error loop — same error repeated 3+ times ──
         error_lines = [l for l in tail if any(sig in l for sig in
                        ("[ERROR]", "Error:", "error:", "FAILED", "failed:", "Traceback"))]

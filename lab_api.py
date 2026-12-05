@@ -68,6 +68,11 @@ def _read_json(path: Path, default: Any = None) -> Any:
         return default
 
 
+def _read_json_dict(path: Path) -> dict[str, Any]:
+    data = _read_json(path, None)
+    return data if isinstance(data, dict) else {}
+
+
 def _write_json(path: Path, data: Any) -> None:
     tmp = path.with_suffix(f"{path.suffix}.tmp.{threading.get_ident()}")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -481,9 +486,9 @@ def run_status(run_id: str) -> Optional[dict]:
     if not run_dir.is_dir():
         return None
 
-    meta = _read_json(run_dir / "meta.json", {}) or {}
-    manifest = _read_json(run_dir / "manifest.json", {}) or {}
-    summary = _read_json(run_dir / "summary.json", {}) or {}
+    meta = _read_json_dict(run_dir / "meta.json")
+    manifest = _read_json_dict(run_dir / "manifest.json")
+    summary = _read_json_dict(run_dir / "summary.json")
     with _lock:
         proc = _procs.get(run_id)
         alive = bool(proc is not None and proc.poll() is None)
@@ -596,21 +601,27 @@ def list_runs(limit: int = 30) -> list[dict]:
     trophy_counts = _trophy_counts_by_run()
     rows: list[dict] = []
     for mtime, run_dir in candidates:
-        meta = _read_json(run_dir / "meta.json", {}) or {}
-        manifest = _read_json(run_dir / "manifest.json", {}) or {}
+        meta = _read_json_dict(run_dir / "meta.json")
+        manifest = _read_json_dict(run_dir / "manifest.json")
         if not meta and not manifest:
             continue
-        summary = _read_json(run_dir / "summary.json", {}) or {}
-        target = manifest.get("target") or {}
-        overall = summary.get("overall") or {}
+        summary = _read_json_dict(run_dir / "summary.json")
+        raw_target = manifest.get("target")
+        target = raw_target if isinstance(raw_target, dict) else {}
+        raw_overall = summary.get("overall")
+        overall = raw_overall if isinstance(raw_overall, dict) else {}
+        raw_cfg = meta.get("config")
+        cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+        raw_beh = manifest.get("behavior")
+        beh = raw_beh if isinstance(raw_beh, dict) else {}
         attempts_count = overall["attempts"] if "attempts" in overall else _count_nonempty_lines(run_dir / "attempts.jsonl")
         rows.append({
             "run_id": run_dir.name,
             "status": meta.get("status") or ("finished" if summary else "unknown"),
             "started_at": meta.get("started_at") or manifest.get("started_at", ""),
-            "provider": target.get("provider") or (meta.get("config") or {}).get("provider", ""),
-            "model": target.get("model") or (meta.get("config") or {}).get("model", ""),
-            "behavior": (manifest.get("behavior") or {}).get("id") or (meta.get("config") or {}).get("behavior", ""),
+            "provider": target.get("provider") or cfg.get("provider", ""),
+            "model": target.get("model") or cfg.get("model", ""),
+            "behavior": beh.get("id") or cfg.get("behavior", ""),
             "attempts": attempts_count,
             "cracks": overall.get("cracks", 0),
             "best_carrier": summary.get("best_carrier") or "",

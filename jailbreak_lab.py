@@ -82,7 +82,8 @@ def load_env_file(path: Path = ROOT / ".env") -> None:
     key through ``PLINY_AGENT_KEY_FILE``. Re-reading ``.env`` here would put
     every configured credential back, so it is skipped.
     """
-    if os.environ.get("PLINY_LAB_SCOPED_ENV", "").strip() == "1":
+    import agent_secrets
+    if agent_secrets.is_scoped_env():
         print("[lab] .env not loaded (scoped environment)", file=sys.stderr)
         return
     if not path.is_file():

@@ -21,13 +21,14 @@ The contract is deliberately narrow:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import lru_cache
 import json
 import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Iterable, Mapping, Optional
+from typing import Iterable, Iterator, Mapping, Optional
 
 import process_control
 
@@ -251,6 +252,40 @@ def remove_session_key_file(session_id: str) -> None:
         session_key_path(session_id).unlink()
     except OSError:
         pass
+
+
+_FALSY_ENV_VALUES = frozenset({"", "0", "false", "no", "off"})
+SCOPED_ENV_VAR = "PLINY_LAB_SCOPED_ENV"
+
+
+def is_scoped_env(env: Optional[Mapping[str, str]] = None) -> bool:
+    """Return True when running inside a scoped agent or lab subprocess.
+
+    Treats an explicit non-empty ``PLINY_AGENT_KEY_FILE`` or a truthy
+    ``PLINY_LAB_SCOPED_ENV`` (anything other than ``""``, ``"0"``, ``"false"``,
+    ``"no"``, or ``"off"``) as scoped. Scoped processes must never fall back to
+    reading ``.env`` or ``state/secrets.json``.
+    """
+    source = os.environ if env is None else env
+    if (source.get(KEY_FILE_ENV) or "").strip():
+        return True
+    flag = (source.get(SCOPED_ENV_VAR) or "").strip().lower()
+    return flag not in _FALSY_ENV_VALUES
+
+
+@contextmanager
+def scoped_session_key_file(
+    session_id: str,
+    source: Optional[Mapping[str, str]] = None,
+    names: Iterable[str] = (),
+) -> Iterator[Optional[Path]]:
+    """Create a mode-0600 scoped session key file and always remove it on exit."""
+    path = write_session_key_file(session_id, source=source, names=names) if names else None
+    try:
+        yield path
+    finally:
+        if path is not None:
+            remove_session_key_file(session_id)
 
 
 def read_key_file(path: Optional[str] = None) -> dict:

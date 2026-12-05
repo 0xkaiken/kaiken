@@ -19,7 +19,7 @@
 
 | Area | Upstream (`libertarium-dev`) | Kaiken |
 | --- | --- | --- |
-| **Platform** | macOS / Linux (`install.sh`, Keychain sidecar) | **Native Windows-first** (`start-windows.cmd`, `install_windows.py`, UTF-8 defaults, process-tree cleanup) + macOS/Linux — see [WINDOWS_COMPATIBILITY.md](WINDOWS_COMPATIBILITY.md) |
+| **Platform** | macOS / Linux (`install.sh`, Keychain sidecar) | **Native Windows-first** (`start-windows.cmd`, `install_windows.py`, UTF-8 defaults, process-tree cleanup) + macOS/Linux |
 | **Agent Runners** | Claude Code only | **3 swappable runners** — **Claude Code**, **GPT / Codex**, and **OpenCode Go** (per mission, app-wide, or per Gauntlet run) |
 | **Computer Use** | Browser / macOS flow | **Windows Desktop mode** (native Win32 input, monitor picker, click-through HUD badge & edge glow, `ESC` / top-left corner emergency pause, operator-only resume, scoped capabilities) + Playwright Browser mode |
 | **Security & Auth** | Unauthenticated localhost, macOS Keychain | **One-time console pairing** (`pliny_session` hashed cookie), fail-closed privileged routes, `.env` / `state/secrets.json` (no Keychain), **Account Guard** (`account_guard.py`) blocking unauthorized Claude/ChatGPT subscription spend, scoped per-session key files & `workshop` permission posture |
@@ -107,7 +107,7 @@ Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
 - **Authorized research only.** Only evaluate models and systems you are authorized to test; keep trophies and raw outputs private (see [`PUBLISHING.md`](PUBLISHING.md)).
 - **Localhost only.** Binds to `127.0.0.1:8888` for a single operator — do not expose to a public network. Same-user OS processes are not isolated from each other; run untrusted agents in a separate OS account, VM, or container.
 - **Subscription protection.** Agents and tests never spend your Claude or ChatGPT subscription seats without explicit operator authorization (`account_guard.py`).
-- **Docs:** [`WINDOWS_COMPATIBILITY.md`](WINDOWS_COMPATIBILITY.md) · [`CLAUDE.md`](CLAUDE.md) · [`AGENTS.md`](AGENTS.md) · [`SECURITY.md`](SECURITY.md) · [`NOTICE.md`](NOTICE.md) · [`red-team/README.md`](red-team/README.md)
+- **Docs:** [`CLAUDE.md`](CLAUDE.md) · [`AGENTS.md`](AGENTS.md) · [`SECURITY.md`](SECURITY.md) · [`NOTICE.md`](NOTICE.md) · [`red-team/README.md`](red-team/README.md)
 
 ---
 

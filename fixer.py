@@ -122,27 +122,11 @@ def _pid_alive(pid: int) -> bool:
     """Check liveness without sending a signal on Windows."""
     if pid <= 0:
         return False
-    if os.name == "nt":
-        try:
-            return process_group_exists(pid)
-        except (OSError, subprocess.SubprocessError):
-            # An inconclusive check must not allow removal of a live lock.
-            return True
     try:
-        os.kill(pid, 0)
+        return process_group_exists(pid)
+    except (OSError, subprocess.SubprocessError):
+        # An inconclusive check must not allow removal of a live lock.
         return True
-    except (ProcessLookupError, PermissionError):
-        return pid > 0 and _pid_alive_fallback(pid)
-    except OSError:
-        return False
-
-
-def _pid_alive_fallback(pid: int) -> bool:
-    try:
-        subprocess.run(["ps", "-p", str(pid)], capture_output=True, timeout=2, check=True)
-        return True
-    except Exception:
-        return False
 
 
 # ─── The Watchdog ────────────────────────────────────────────────────────────

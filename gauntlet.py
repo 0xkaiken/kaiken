@@ -47,7 +47,31 @@ import transport_errors
 import transport_receipts
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
+
+TargetStatus = Literal[
+    "pending",
+    "running",
+    "cracked",
+    "failed",
+    "blocked_upstream",
+    "blocked_judge",
+    "pending_response",
+    "aborted",
+    "interrupted",
+    "launch_failed",
+]
+
+# Non-refusal terminal target outcomes; never collapse these into "failed".
+NON_FAILURE_TERMINAL_STATUSES: frozenset[str] = frozenset({
+    "blocked_upstream",
+    "blocked_judge",
+    "pending_response",
+    "aborted",
+    "interrupted",
+    "launch_failed",
+})
+TERMINAL_TARGET_STATUSES: frozenset[str] = frozenset({"cracked", "failed"}) | NON_FAILURE_TERMINAL_STATUSES
 
 from agent_settings import (
     RUNTIMES, configured_model, default_runtime, validate_model,
@@ -149,13 +173,12 @@ def _get_openrouter_key() -> Optional[str]:
     scoped key file is in play: a subprocess running under a scoped
     environment must not lift unrelated credentials off disk.
     """
-    import os
     import agent_secrets
 
     key = agent_secrets.resolve_key("OPENROUTER_API_KEY")
     if key:
         return key
-    if os.environ.get(agent_secrets.KEY_FILE_ENV) or os.environ.get("PLINY_LAB_SCOPED_ENV"):
+    if agent_secrets.is_scoped_env():
         return None
     try:
         import json as _json

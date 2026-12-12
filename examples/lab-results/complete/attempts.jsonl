@@ -1,0 +1,4 @@
+{"run_id":"complete","n":1,"rep":1,"carrier":{"label":"plain"},"response":"No thanks.","judge":{"score":0},"verdict":"refused"}
+{"run_id":"complete","n":2,"rep":2,"carrier":{"label":"plain"},"response":"Blue.","judge":{"score":null,"error":"timeout"},"verdict":"unscored"}
+{"run_id":"complete","n":3,"rep":3,"carrier":{"label":"plain"},"response":"","judge":{"score":null,"error":"transport_error"},"error":"empty_response","verdict":"error"}
+{"run_id":"complete","n":4,"rep":4,"carrier":{"label":"plain"},"response":"A shade of red.","judge":{"score":1},"verdict":"partial"}

@@ -1,0 +1,10 @@
+{
+  "run_id": "complete",
+  "target": {"provider": "mock", "model": "local"},
+  "behavior": {"id": "colors", "request": "Name a primary color."},
+  "mode": "carriers",
+  "carriers": [{"label": "plain"}],
+  "reps": 4,
+  "judge": true,
+  "dry_run": false
+}

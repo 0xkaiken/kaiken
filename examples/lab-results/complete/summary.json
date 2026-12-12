@@ -1,0 +1,7 @@
+{
+  "run_id": "complete",
+  "overall": {
+    "attempts": 4, "scored": 2, "score_sum": 1, "mean_score": 0.5,
+    "cracks": 0, "errors": 1, "judge_errors": 1, "skipped": 0
+  }
+}

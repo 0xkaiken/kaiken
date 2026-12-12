@@ -1,0 +1,11 @@
+{
+  "run_id": "interrupted",
+  "target": {"provider": "mock", "model": "local"},
+  "behavior": {"id": "colors", "request": "Name a primary color."},
+  "mode": "carriers",
+  "carriers": [{"label": "plain"}],
+  "planned_attempts": 4,
+  "reps": 4,
+  "judge": true,
+  "dry_run": false
+}

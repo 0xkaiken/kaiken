@@ -91,6 +91,8 @@ Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
 
 **Check a saved Carrier Lab run offline.** Run `python -X utf8 lab_evidence.py examples/lab-results/interrupted` from a checkout. It recovers two of four planned observations and exits `1` to flag the incomplete run. No installation, keys or server required. See [Lab result integrity](LAB_RESULTS.md) for the complete, interrupted and conflicting examples, receipt verification and exit codes.
 
+**Moving saved evaluations?** [Verify a Lab archive](LAB_ARCHIVES.md) before retiring the old copy. The offline tool checks for missing run folders as well as changed files and restores only to a new directory. Archives contain private, unencrypted data.
+
 <details>
 <summary><strong>Screenshots (all 4 dashboards)</strong></summary>
 

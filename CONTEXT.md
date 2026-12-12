@@ -14,3 +14,10 @@ Dry runs, transport failures and judge failures are never scored refusals.
 
 **Evidence receipt**: A content fingerprint and count reconciliation for a
 snapshot of a run. Consistency says nothing about model quality or authorship.
+
+**Lab archive**: A private copy of a collection of saved runs for later
+analysis. Unlike a receipt, an archive includes the observations themselves.
+
+**Verified copy**: A collection with the same run folders and evidence bytes
+as the original inventory. A verified copy can contain incomplete or
+conflicting runs.

@@ -4,6 +4,9 @@ Use Python 3.11+ from the repository root. The reader uses the standard library
 only. It does not import the runner, read environment files, start a server,
 send requests, judge responses or modify a run.
 
+For a collection, [save and verify a Lab archive](LAB_ARCHIVES.md). A
+single-run receipt cannot tell you if an entire run folder went missing.
+
 ## Try it
 
 The samples contain a fixed question about colors and scripted observations.

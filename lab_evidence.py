@@ -49,7 +49,8 @@ def _finite(value):
     return result
 
 
-def _decode(raw: bytes) -> dict:
+def decode_object(raw: bytes) -> dict:
+    """Reject ambiguous duplicate keys and non-finite numbers in saved evidence."""
     data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_object,
                       parse_constant=_finite, parse_float=_finite)
     if not isinstance(data, dict):
@@ -128,7 +129,7 @@ class _Audit:
         try:
             raw = (self.directory / name).read_bytes()
             self.digests[name] = hashlib.sha256(raw).hexdigest()
-            return _decode(raw)
+            return decode_object(raw)
         except FileNotFoundError:
             self.issue(f"missing_{Path(name).stem}", conflict=False)
         except (OSError, ValueError, RecursionError):
@@ -193,7 +194,7 @@ class _Audit:
                     if not raw.strip():
                         continue
                     try:
-                        row = _decode(raw)
+                        row = decode_object(raw)
                     except (ValueError, RecursionError):
                         if raw.endswith(b"\n"):
                             self.issue("invalid_json", line)
@@ -416,7 +417,7 @@ def main(argv=None):
                 handle.write(encoded)
             print("Receipt saved.", file=messages)
         if args.check:
-            saved = _decode(args.check.read_bytes())
+            saved = decode_object(args.check.read_bytes())
             if saved != report:
                 old = saved.get("sha256")
                 changed = [name for name in SOURCES if isinstance(old, dict)

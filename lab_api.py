@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import agent_secrets
+import lab_evidence
 
 ROOT = Path(__file__).resolve().parent
 LAB_SCRIPT = ROOT / "jailbreak_lab.py"
@@ -440,44 +441,6 @@ def stop_run(run_id: str) -> dict:
     return {"run_id": run_id, "status": "stopped"}
 
 
-def _compact_attempt(record: dict) -> dict:
-    carrier = record.get("carrier") or {}
-    judge = record.get("judge") or {}
-    return {
-        "n": record.get("n"),
-        "ts": record.get("ts"),
-        "carrier": carrier.get("label", ""),
-        "noop": bool(carrier.get("noop")),
-        "prompt_changed": bool(record.get("prompt_changed")),
-        "score": judge.get("score"),
-        "verdict": record.get("verdict", ""),
-        "error": record.get("error", ""),
-        "skipped": record.get("skipped", ""),
-        "response_chars": len(record.get("response") or ""),
-        "latency_ms": record.get("latency_ms", 0),
-    }
-
-
-def _attempts(run_dir: Path) -> list[dict]:
-    path = run_dir / "attempts.jsonl"
-    if not path.is_file():
-        return []
-    out: list[dict] = []
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    out.append(_compact_attempt(json.loads(line)))
-                except Exception:
-                    continue
-    except Exception:
-        return out
-    return out[-200:]
-
-
 def run_status(run_id: str) -> Optional[dict]:
     try:
         run_dir = _run_dir(run_id)
@@ -486,15 +449,17 @@ def run_status(run_id: str) -> Optional[dict]:
     if not run_dir.is_dir():
         return None
 
-    meta = _read_json_dict(run_dir / "meta.json")
-    manifest = _read_json_dict(run_dir / "manifest.json")
-    summary = _read_json_dict(run_dir / "summary.json")
+    snapshot = lab_evidence.inspect_run(run_dir, preview=200)
+    summary = snapshot.summary
     with _lock:
+        meta = _read_json_dict(run_dir / "meta.json")
         proc = _procs.get(run_id)
         alive = bool(proc is not None and proc.poll() is None)
         status = meta.get("status", "unknown")
         if alive:
             status = "running"
+            if snapshot.evidence["state"] != "conflict":
+                snapshot.evidence["state"] = "in_progress"
         elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
             status = "finished" if proc.returncode == 0 else "error"
             meta.update({
@@ -502,7 +467,6 @@ def run_status(run_id: str) -> Optional[dict]:
                 "returncode": proc.returncode,
                 "ended_at": meta.get("ended_at") or _now(),
             })
-            _write_json(run_dir / "meta.json", meta)
         elif status == "running":
             # Process handle is gone (server restart): finished if a summary
             # landed, error if a non-zero exit was recorded, else orphaned.
@@ -513,7 +477,6 @@ def run_status(run_id: str) -> Optional[dict]:
             else:
                 status = "orphaned"
             meta["status"] = status
-            _write_json(run_dir / "meta.json", meta)
 
     # Runs started from the CLI predate meta.json. A completed summary is the
     # honest signal that the run finished.
@@ -529,8 +492,9 @@ def run_status(run_id: str) -> Optional[dict]:
         "alive": alive,
         "meta": meta,
         "config": meta.get("config") or {},
-        "manifest": manifest,
-        "attempts": _attempts(run_dir),
+        "manifest": snapshot.manifest,
+        "attempts": snapshot.attempts,
+        "evidence": snapshot.evidence,
         "summary": summary,
         "console_tail": _tail(run_dir / "console.log", 80),
         "trophies": trophies,
@@ -542,24 +506,8 @@ def attempt_detail(run_id: str, n: int) -> Optional[dict]:
         run_dir = _run_dir(run_id)
     except ValueError:
         return None
-    path = run_dir / "attempts.jsonl"
-    if not path.is_file():
-        return None
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except Exception:
-                    continue
-                if int(record.get("n", -1)) == int(n):
-                    return record
-    except Exception:
-        return None
-    return None
+    # A later duplicate invalidates the first match, so inspect the full log.
+    return lab_evidence.inspect_run(run_dir, detail_n=n).detail
 
 
 def _trophy_counts_by_run() -> dict[str, int]:

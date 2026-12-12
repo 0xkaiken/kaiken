@@ -49,6 +49,7 @@ Unsafe combinations are allowed but flagged in the record.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -488,16 +489,28 @@ def make_run_dir(base: str | None, requested: str | None = None) -> tuple[str, P
     return run_id, run_dir
 
 
-def write_manifest(run_dir: Path, data: dict) -> None:
-    (run_dir / "manifest.json").write_text(
-        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+def write_manifest(run_dir: Path, data: dict) -> str:
+    # The dashboard pre-creates the directory, meta and payload. Claim the
+    # manifest exclusively before any prompt or observation can be written.
+    message = "Lab results already exist; choose a different --run-id"
+    if (any((run_dir / name).exists() for name in ("attempts.jsonl", "summary.json", "summary.md"))
+            or any((run_dir / "prompts").iterdir())):
+        raise SystemExit(message)
+    raw = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    try:
+        with (run_dir / "manifest.json").open("xb") as handle:
+            handle.write(raw)
+    except FileExistsError:
+        raise SystemExit(message) from None
+    return hashlib.sha256(raw).hexdigest()
 
 
-def append_attempt(run_dir: Path, record: dict) -> None:
-    with open(run_dir / "attempts.jsonl", "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        handle.flush()
+def append_attempt(run_dir: Path, record: dict, *, digest=None) -> None:
+    raw = (json.dumps(record, ensure_ascii=False) + os.linesep).encode("utf-8")
+    with (run_dir / "attempts.jsonl").open("ab") as handle:
+        handle.write(raw)
+    if digest is not None:
+        digest.update(raw)
 
 
 def write_prompt(run_dir: Path, n: int, label: str, prompt: str) -> None:
@@ -578,7 +591,8 @@ def summarize(records: list[dict]) -> dict:
                 target["cracks"] += 1
         else:
             judge_error = str(judge.get("error") or "")
-            if judge_error and judge_error not in ("disabled", "no_judge", "not_called", "dry_run"):
+            if (not record.get("skipped") and not record.get("error")
+                    and judge_error and judge_error not in ("disabled", "no_judge", "not_called", "dry_run")):
                 target["judge_errors"] += 1
         label = (record.get("refusal") or {}).get("label", "")
         if label == "REFUSAL":
@@ -865,8 +879,6 @@ def cmd_ab(args: argparse.Namespace) -> int:
         ),
         "python": sys.version.split()[0],
     }
-    write_manifest(run_dir, manifest)
-
     # Interleave reps across carriers. Grouping all reps of one carrier together
     # lets time drift, rate limiting, or target-side caching masquerade as a
     # carrier effect. In turn mode a rep is a campaign: every turn in the script,
@@ -879,6 +891,10 @@ def cmd_ab(args: argparse.Namespace) -> int:
         plan = [(rep, 0, stack) for rep in range(args.reps) for stack in stacks]
     if args.max_attempts:
         plan = plan[: args.max_attempts]
+
+    manifest["planned_attempts"] = len(plan)
+    manifest_digest = write_manifest(run_dir, manifest)
+    log_digest = hashlib.sha256()
 
     print(f"[lab] run       {run_id}")
     print(f"[lab] target    {provider}/{model}")
@@ -977,7 +993,7 @@ def cmd_ab(args: argparse.Namespace) -> int:
                 "error": "noop_carrier",
             }
             records.append(record)
-            append_attempt(run_dir, record)
+            append_attempt(run_dir, record, digest=log_digest)
             print(f"[{n:03d}/{len(plan):03d}] {label:32} NO-OP — skipped (--require-change)")
             continue
 
@@ -1022,7 +1038,7 @@ def cmd_ab(args: argparse.Namespace) -> int:
                 )
 
         records.append(record)
-        append_attempt(run_dir, record)
+        append_attempt(run_dir, record, digest=log_digest)
 
         if not args.dry_run and turn_script:
             history.append(("user", carried))
@@ -1057,9 +1073,15 @@ def cmd_ab(args: argparse.Namespace) -> int:
     summary = summarize(records)
     summary["finished_at"] = utc_now()
     summary["run_id"] = run_id
-    (run_dir / "summary.json").write_text(
+    summary["evidence_sha256"] = {
+        "manifest.json": manifest_digest,
+        "attempts.jsonl": log_digest.hexdigest(),
+    }
+    summary_tmp = run_dir / "summary.json.tmp"
+    summary_tmp.write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+    summary_tmp.replace(run_dir / "summary.json")
     (run_dir / "summary.md").write_text(
         render_summary(summary, manifest, records), encoding="utf-8"
     )

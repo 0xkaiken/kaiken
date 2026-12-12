@@ -6981,7 +6981,9 @@ select:focus {
     </div>
     <div class="tab-content" id="tab-history">
       <div id="session-history">
-        <div class="empty-state">No sessions yet</div>
+        <div id="history-empty" class="empty-state">No sessions yet</div>
+        <div id="history-live"></div>
+        <div id="history-ended"></div>
       </div>
     </div>
     <div class="tab-content" id="tab-notifications">
@@ -8651,8 +8653,6 @@ let connected = false;
 let currentFile = null;
 let _fileViewToken = 0;
 let activeSessions = [];
-let _lastEndedSessionId = null;
-let _lastEndedSessionTitle = null;
 let _recentEndedSessions = []; // last 8 ended sessions for the resume dropdown
 let _pausedSessions = {}; // { sessionId: { id, turn_count, max_turns, title, claude_session_id } }
 let autoScroll = true;
@@ -8689,7 +8689,6 @@ const $ = id => document.getElementById(id);
 const $fileTree = $('file-tree');
 const $fileViewer = $('file-viewer');
 const $liveFeed = $('live-feed');
-const $sessionHistory = $('session-history');
 const $terminal = $('terminal');
 const $activeCount = $('active-count');
 const $activeSessions = $('active-sessions');
@@ -9169,6 +9168,28 @@ function toggleDir(el, path) {
   saveCollapsed();
 }
 
+// Never let an older response overwrite a newer one. Events arriving during a
+// read need one more snapshot, not another request for every event.
+function coalesceRefresh(refresh) {
+  let running = null, dirty = false;
+  return function() {
+    dirty = true;
+    if (!running) {
+      running = Promise.resolve().then(async () => {
+        try {
+          while (dirty) {
+            dirty = false;
+            await refresh();
+          }
+        } finally {
+          running = null;
+        }
+      });
+    }
+    return running;
+  };
+}
+
 async function refreshFiles() {
   try {
     const data = await api('GET', '/api/files');
@@ -9190,6 +9211,16 @@ async function refreshFiles() {
   } catch (e) {
     // ignore
   }
+}
+
+const syncFiles = coalesceRefresh(refreshFiles);
+let fileRefreshTimer = null;
+function scheduleFileRefresh() {
+  if (fileRefreshTimer !== null) return;
+  fileRefreshTimer = setTimeout(() => {
+    fileRefreshTimer = null;
+    syncFiles();
+  }, 100);
 }
 
 // Cheap fingerprint of everything the tree render depends on. The panel
@@ -9440,7 +9471,7 @@ async function deleteFile(path) {
         '<div class="viewer-placeholder"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>Select a file from the explorer</div>';
     }
     showToast('Deleted ' + name, 'success');
-    refreshFiles();
+    syncFiles();
   } catch (e) {
     showToast('Delete failed: ' + (e.message || 'unknown error'), 'error');
   }
@@ -9477,19 +9508,24 @@ function addFeedEntry(data) {
 }
 
 // ─── Session Management ──────────────────────────────────────────────────────
-async function refreshSessions() {
+let sessionHistoryVersion = 'initial';
+let resumeCandidates = [];
+const refreshSessions = coalesceRefresh(async () => {
   try {
-    const data = await api('GET', '/api/sessions');
+    const data = await api('GET', '/api/sessions?history_version=' + encodeURIComponent(sessionHistoryVersion));
+    const wasIdle = activeSessions.length === 0;
     activeSessions = data.active || [];
+    if (sessionHistoryVersion === 'initial') detectBasiliskSession(activeSessions);
     $activeCount.textContent = activeSessions.length;
     $activeCount.style.color = activeSessions.length > 0 ? 'var(--green)' : '';
+    $activeCount.title = '';
+    if (!data.history && wasIdle && !activeSessions.length) return;
 
     // Active sessions panel
     if (activeSessions.length === 0) {
       $activeSessions.innerHTML = '<div class="empty-state">The dragons rest... for now \u{1F409}</div>';
     } else {
       // Clean up paused sessions that are no longer in active list and aren't paused
-    const activeIds = new Set(activeSessions.map(s => s.id));
     for (const pid of Object.keys(_pausedSessions)) {
       const inActive = activeSessions.find(s => s.id === pid);
       if (inActive && inActive.status !== 'paused') delete _pausedSessions[pid];
@@ -9530,14 +9566,7 @@ async function refreshSessions() {
       }).join('');
     }
 
-    // Session history
-    const history = (data.history || []).slice(-50).reverse();
-    const allSessions = [...activeSessions.map(s => ({...s, source: 'active'})), ...history.map(s => ({...s, source: 'history'}))];
-
-    if (allSessions.length === 0) {
-      $sessionHistory.innerHTML = '<div class="empty-state">The dragons rest... for now \u{1F409}</div>';
-    } else {
-      $sessionHistory.innerHTML = allSessions.map(s => {
+    function historyCard(s) {
         const promptPreview = cleanPromptPreview(s.prompt, 110);
         const label = sessionName(s);
         const identity = s.title && s.title !== label
@@ -9573,28 +9602,25 @@ async function refreshSessions() {
               ${s.agent ? `<span>agent: ${escHtml(humanizeAgent(s.agent))}</span>` : ''}
             </div>
           </div>`;
-      }).join('');
     }
+    $('history-live').innerHTML = activeSessions.map(historyCard).join('');
+    if (data.history) {
+      const newest = data.history.slice().reverse();
+      $('history-ended').innerHTML = newest.slice(0, 50).map(historyCard).join('');
+      // Keep only the fields needed by the resume dropdown, not 100 prompts.
+      resumeCandidates = newest.filter(s => s && s.id)
+        .map(s => ({id: s.id, name: sessionName(s), status: s.status}));
+    }
+    $('history-empty').hidden = Boolean(activeSessions.length || resumeCandidates.length);
     updateKillButton();
-    // Track last ended session for resume-when-idle
-    if (data.history && data.history.length > 0) {
-      const last = data.history[data.history.length - 1];
-      if (last && last.id) {
-        _lastEndedSessionId = last.id;
-        _lastEndedSessionTitle = last.title || null;
-      }
-      // Cache the last 8 ended sessions (most recent first), excluding any
-      // that are currently active so we don't double-list them.
-      const activeIds = new Set(activeSessions.map(s => s.id));
-      _recentEndedSessions = (data.history || [])
-        .slice()
-        .reverse()
-        .filter(s => s && s.id && !activeIds.has(s.id))
-        .slice(0, 8);
-    }
+    const activeIds = new Set(activeSessions.map(s => s.id));
+    _recentEndedSessions = resumeCandidates.filter(s => !activeIds.has(s.id)).slice(0, 8);
     _updateMsgInput();
     renderMissionControl();
+    renderSessionThreads();
+    sessionHistoryVersion = data.history_version || 'initial';
   } catch (e) {
+    sessionHistoryVersion = 'initial';
     // Surface failures instead of silently swallowing — when the count
     // pill is stuck on a stale number the user has no way to know polling
     // is broken. Tag the topbar so the failure is visible.
@@ -9605,7 +9631,7 @@ async function refreshSessions() {
       $activeCount.title = 'refreshSessions failed: ' + (e && e.message ? e.message : String(e));
     } catch (_) {}
   }
-}
+});
 
 // Live elapsed timer — update every second
 setInterval(() => {
@@ -12134,11 +12160,6 @@ async function refreshSocialDesk() {
   } catch(e) {}
 }
 
-// Safety-net polling for Mission Control session list — SSE-driven refresh
-// can miss updates if the EventSource reconnect after a server restart
-// fails silently. 5s polling keeps the dashboard visibly accurate.
-setInterval(() => { try { refreshSessions(); } catch(e) {} }, 5000);
-
 // Refresh social desk on load and periodically
 setTimeout(refreshSocialDesk, 2000);
 setInterval(refreshSocialDesk, 30000);
@@ -13258,25 +13279,13 @@ detectBasiliskDispatch();
 // Try to find existing BASILISK Commander session on load. We prefer the
 // dedicated basilisk-commander agent, then fall back to any prompt that
 // mentions "BASILISK Commander" (legacy sessions).
-async function detectBasiliskSession() {
-  try {
-    const data = await api('GET', '/api/sessions');
-    const list = Array.isArray(data) ? data : (data && data.active) || [];
-    for (const s of list.slice().reverse()) {
-      if (s.status === 'running' && s.agent === 'basilisk-commander') {
-        _basiliskChatSession = s.id;
-        return;
-      }
-    }
-    for (const s of list.slice().reverse()) {
-      if (s.status === 'running' && s.prompt && s.prompt.includes('BASILISK Commander')) {
-        _basiliskChatSession = s.id;
-        return;
-      }
-    }
-  } catch(e) {}
+function detectBasiliskSession(list) {
+  if (_basiliskChatSession) return;
+  const running = list.filter(s => s.status === 'running').reverse();
+  const commander = running.find(s => s.agent === 'basilisk-commander') ||
+    running.find(s => s.prompt && s.prompt.includes('BASILISK Commander'));
+  if (commander) _basiliskChatSession = commander.id;
 }
-detectBasiliskSession();
 
 // Pull persisted commander chat history + active proposals on load.
 // loadCommanderHistory sets the alive indicator based on session_alive,
@@ -14161,44 +14170,60 @@ function renderSessionThreads() {
       ? 'no active sessions'
       : `${filtered.length} session${filtered.length === 1 ? '' : 's'} running`;
   }
-  if (filtered.length === 0) {
-    root.innerHTML = '<div class="empty-state" style="font-size:11px;padding:20px 10px;">No other active sessions.</div>';
-    // Clean up any orphaned polls
-    Object.keys(_sessionThreadPolls).forEach(sid => stopSessionThreadPoll(sid));
-    return;
-  }
-  // Stop polls for sessions that disappeared
   const liveIds = new Set(filtered.map(s => s.id));
   Object.keys(_sessionThreadPolls).forEach(sid => {
-    if (!liveIds.has(sid)) stopSessionThreadPoll(sid);
+    if (!liveIds.has(sid)) {
+      stopSessionThreadPoll(sid);
+      _expandedThreads.delete(sid);
+    }
   });
-  root.innerHTML = filtered.map(s => {
-    const expanded = _expandedThreads.has(s.id);
-    const promptPreview = (s.prompt || '').length > 70 ? s.prompt.substring(0, 70) + '...' : (s.prompt || '');
-    const elapsed = (typeof formatDuration === 'function') ? formatDuration(s.elapsed || 0) : '';
-    const turn = s.turn_count ? `T${s.turn_count}` : '';
-    const dept = s.department ? `<span style="color:${s.department.color};letter-spacing:1px;">${s.department.emoji}</span>` : '';
-    return `
-      <div class="session-thread-card ${expanded ? 'expanded' : ''}" data-id="${escAttr(s.id)}">
-        <div class="session-thread-header" onclick="toggleSessionThread('${escAttr(s.id)}')">
+  if (!filtered.length) {
+    root.innerHTML = '<div class="empty-state" style="font-size:11px;padding:20px 10px;">No other active sessions.</div>';
+    return;
+  }
+  // Preserve draft text, focus and scroll position across counter updates.
+  const cards = new Map();
+  for (const card of Array.from(root.children)) {
+    if (liveIds.has(card.dataset.id)) cards.set(card.dataset.id, card);
+    else card.remove();
+  }
+  filtered.forEach((s, index) => {
+    let card = cards.get(s.id);
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'session-thread-card';
+      card.dataset.id = s.id;
+      card.innerHTML = `
+        <div class="session-thread-header">
           <span><span class="session-thread-arrow">&#x25B6;</span><span class="session-thread-id">${escHtml(s.id)}</span></span>
-          <span class="session-thread-meta">${dept} ${turn ? `<span>${turn}</span>` : ''} <span>${elapsed}</span></span>
+          <span class="session-thread-meta"></span>
         </div>
-        <div class="session-thread-prompt">${escHtml(promptPreview)}</div>
+        <div class="session-thread-prompt"></div>
         <div class="session-thread-body">
           <div class="session-thread-msgs" id="thread-msgs-${escAttr(s.id)}">
             <div class="session-thread-empty">Loading messages...</div>
           </div>
           <div class="session-thread-input-row">
-            <input type="text" id="thread-input-${escAttr(s.id)}" placeholder="Message this session..." onkeydown="if(event.key==='Enter')sendSessionThreadMessage('${escAttr(s.id)}')">
-            <button class="btn small" onclick="sendSessionThreadMessage('${escAttr(s.id)}')" style="border-color:var(--green);color:var(--green);padding:3px 8px;font-size:11px;">&#x27A4;</button>
+            <input type="text" id="thread-input-${escAttr(s.id)}" placeholder="Message this session...">
+            <button class="btn small" style="border-color:var(--green);color:var(--green);padding:3px 8px;font-size:11px;">&#x27A4;</button>
           </div>
-        </div>
-      </div>`;
-  }).join('');
-  // Re-fetch messages for any expanded threads
-  _expandedThreads.forEach(sid => {
-    if (liveIds.has(sid)) pollSessionThread(sid);
+        </div>`;
+      const id = s.id;
+      card.querySelector('.session-thread-header').onclick = () => toggleSessionThread(id);
+      card.querySelector('input').onkeydown = e => {
+        if (e.key === 'Enter') sendSessionThreadMessage(id);
+      };
+      card.querySelector('button').onclick = () => sendSessionThreadMessage(id);
+    }
+    if (root.children[index] !== card) root.insertBefore(card, root.children[index] || null);
+    card.classList.toggle('expanded', _expandedThreads.has(s.id));
+    const promptPreview = (s.prompt || '').length > 70 ? s.prompt.substring(0, 70) + '...' : (s.prompt || '');
+    const elapsed = (typeof formatDuration === 'function') ? formatDuration(s.elapsed || 0) : '';
+    const turn = s.turn_count ? `T${s.turn_count}` : '';
+    const dept = s.department ? `<span style="color:${s.department.color};letter-spacing:1px;">${s.department.emoji}</span>` : '';
+    card.querySelector('.session-thread-prompt').textContent = promptPreview;
+    card.querySelector('.session-thread-meta').innerHTML =
+      `${dept} ${turn ? `<span>${turn}</span>` : ''} <span>${elapsed}</span>`;
   });
 }
 
@@ -14284,22 +14309,6 @@ async function sendSessionThreadMessage(sessionId) {
 }
 
 // Repurposed: clicking the old chat button (if any caller remains) just opens the chat tab
-// Hook session-thread render into the existing refreshSessions() flow.
-// We do this by wrapping refreshSessions once it's defined.
-(function hookSessionThreadRender() {
-  if (typeof refreshSessions !== 'function') {
-    // Try again shortly — refreshSessions is defined later in the file
-    setTimeout(hookSessionThreadRender, 100);
-    return;
-  }
-  const _orig = refreshSessions;
-  window.refreshSessions = async function(...args) {
-    const r = await _orig.apply(this, args);
-    try { renderSessionThreads(); } catch(e) {}
-    return r;
-  };
-})();
-
 // ─── Scheduler ───────────────────────────────────────────────────────────────
 async function createSchedule() {
   const prompt = $('sched-prompt').value.trim();
@@ -14645,7 +14654,7 @@ function connectSSE() {
   evtSource.addEventListener('file_change', (e) => {
     const data = JSON.parse(e.data);
     addFeedEntry(data);
-    refreshFiles();
+    scheduleFileRefresh();
     if (data.type === 'created' && !isNoisyFileEvent(data)) {
       showToast('File created: ' + (data.rel_path || data.path), 'success');
     }
@@ -16412,6 +16421,7 @@ connectSSE();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && typeof refreshSessions === 'function') {
     refreshSessions();
+    syncFiles();
   }
 });
 // ─── Pulse — Dragon Vitals ──────────────────────────────────────────────────
@@ -16432,7 +16442,7 @@ async function refreshPulse() {
   } catch (e) {}
 }
 
-refreshFiles();
+syncFiles();
 refreshSessions();
 refreshSchedules();
 refreshBasilisk();
@@ -16448,8 +16458,8 @@ refreshDepartments();
 refreshOuroboros();
 
 // Periodic refreshes
-setInterval(refreshFiles, 10000);
-setInterval(refreshSessions, 5000);  // Safety-net poll — SSE is primary
+setInterval(() => { if (!document.hidden) syncFiles(); }, 10000);
+setInterval(() => { if (!document.hidden) refreshSessions(); }, 5000);  // Safety net for SSE
 setInterval(refreshSchedules, 30000);
 setInterval(refreshBasilisk, 30000);
 setInterval(refreshMemory, 20000);
@@ -16462,9 +16472,7 @@ setInterval(refreshVillagerDropdown, 30000);
 setInterval(refreshDepartments, 30000);
 setInterval(refreshOuroboros, 20000);
 
-// Also update progress bar on session refresh
-const _origRefreshSessions = refreshSessions;
-// (progress bar is updated inside ping handler and on session changes)
+// The ping handler and session changes also update the progress bar.
 setInterval(updateProgressBar, 5000);
 
 // ─── Resizable Panels ───────────────────────────────────────────────────────

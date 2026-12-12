@@ -6,12 +6,14 @@ Python 3.11+ standard-library backend; optional integrations add dependencies.
 Start: python3 server.py
 """
 
+import gzip
 import http.server
 import json
 import hashlib
 import logging
 import os
 from collections import deque
+from functools import lru_cache
 import atexit
 import re
 import secrets
@@ -790,13 +792,16 @@ def _ship_start_prompt_js() -> str:
     return escaped
 
 
-def _inject_pairing(html: str) -> str:
+def _inject_pairing(html: str | bytes) -> str | bytes:
     """Add the pairing overlay to a page. Harmless once the browser is paired."""
-    if not html or "__plinyPairOverlay" in html:
+    marker, end, overlay = "__plinyPairOverlay", "</body>", PAIR_OVERLAY
+    if isinstance(html, bytes):
+        marker, end, overlay = marker.encode(), end.encode(), overlay.encode()
+    if not html or marker in html:
         return html
-    if "</body>" in html:
-        return html.replace("</body>", PAIR_OVERLAY + "</body>", 1)
-    return html + PAIR_OVERLAY
+    if end in html:
+        return html.replace(end, overlay + end, 1)
+    return html + overlay
 
 
 
@@ -6795,6 +6800,11 @@ _json_read_cache: dict = {}
 _JSON_READ_CACHE_MAX = 64
 
 
+def _file_signature(path):
+    st = os.stat(path)
+    return st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_ino
+
+
 def _clone_json(obj: Any) -> Any:
     """Fast deep copy specialized for JSON-native trees (dict/list/scalars)."""
     t = type(obj)
@@ -6810,35 +6820,37 @@ def _clone_json(obj: Any) -> Any:
     return obj
 
 
-def _load_json_cached_raw(path: Path) -> Any:
-    """Return cached parsed JSON for ``path`` keyed by (path, mtime_ns, size, ctime_ns)."""
+def _json_snapshot(path: Path):
+    """Return (file signature, read-only data, revision) from the same locked read."""
     key = str(path)
 
     def read():
         # Shares the writers' lock: on Windows an open reader blocks os.replace.
         with _save_json_lock:
-            st = os.stat(path)
-            sig = (st.st_mtime_ns, st.st_size, st.st_ctime_ns)
+            sig = _file_signature(path)
             hit = _json_read_cache.get(key)
             if hit is not None and hit[0] == sig:
-                return hit[1]
+                return hit
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if len(_json_read_cache) >= _JSON_READ_CACHE_MAX:
                 _json_read_cache.clear()
-            _json_read_cache[key] = (sig, data)
-            return data
+            snapshot = (sig, data, secrets.token_hex(8))
+            _json_read_cache[key] = snapshot
+            return snapshot
 
     try:
         return retry_while_file_busy(read)
     except (FileNotFoundError, json.JSONDecodeError):
         with _save_json_lock:
             _json_read_cache.pop(key, None)
-        return []
+        return None, [], "empty"
 
 
-def load_json(path: Path) -> list:
-    return _clone_json(_load_json_cached_raw(path))
+def load_json(path: Path, *, read_only=False) -> list:
+    """Return an independent tree unless the caller promises not to mutate the snapshot."""
+    data = _json_snapshot(path)[1]
+    return data if read_only else _clone_json(data)
 
 
 _save_json_lock = threading.Lock()
@@ -6855,20 +6867,29 @@ def save_json(path: Path, data: Any):
     # sessions.json — a shared "x.tmp" caused FileNotFoundError when one writer
     # renamed the tmp file out from under another).
     tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}"
-    payload = json.dumps(data, indent=2)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            f.write(payload)
+            if path == SESSIONS_FILE and isinstance(data, list):
+                # Keep the fast JSON encoder but never buffer the full archive.
+                encode = json.JSONEncoder(separators=(",", ":")).encode
+                f.write("[")
+                for i, record in enumerate(data):
+                    if i:
+                        f.write(",")
+                    f.write(encode(record))
+                f.write("]")
+            else:
+                f.write(json.dumps(data, indent=2))
         # Serialize the final rename so the file is never observed in a
         # half-written state by readers, and concurrent writes commit in order.
         key = str(path)
         with _save_json_lock:
             replace_file(tmp, key)
             try:
-                st = os.stat(key)
+                sig = _file_signature(key)
                 if len(_json_read_cache) >= _JSON_READ_CACHE_MAX:
                     _json_read_cache.clear()
-                _json_read_cache[key] = ((st.st_mtime_ns, st.st_size, st.st_ctime_ns), _clone_json(data))
+                _json_read_cache[key] = (sig, _clone_json(data), secrets.token_hex(8))
             except OSError:
                 _json_read_cache.pop(key, None)
     except Exception:
@@ -12991,6 +13012,90 @@ def list_phylacteries() -> list:
 
 # ─── HTTP Request Handler ────────────────────────────────────────────────────
 
+def _accepts_gzip(headers):
+    for item in headers.get("Accept-Encoding", "").lower().split(","):
+        coding, _, params = item.strip().partition(";")
+        if coding.strip() == "gzip":
+            if not params:
+                return True
+            name, _, value = params.partition("=")
+            try:
+                return name.strip() == "q" and 0 < float(value) <= 1
+            except ValueError:
+                return False
+    return False
+
+
+def _page_bytes(path, template_args):
+    # Work in UTF-8: a single emoji otherwise widens every copy of the page
+    # to four bytes per character. Match read_text's newline normalization.
+    content = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if not template_args:
+        return content
+    workshop, home, prompt = template_args
+    content = (content.replace(b"{{WORKSHOP_DIR}}", workshop.encode())
+               .replace(b"{{PLINY_HOME}}", home.encode())
+               .replace(b"{{SHIP_START_PROMPT_ESCAPED}}", prompt.encode()))
+    return _inject_pairing(content)
+
+
+@lru_cache(maxsize=8)
+def _compressed_asset(path, signature, template_args):
+    body = gzip.compress(_page_bytes(path, template_args), compresslevel=1, mtime=0)
+    return body, '"' + hashlib.sha256(body).hexdigest() + '"'
+
+
+@lru_cache(maxsize=64)
+def _log_offsets(path, signature):
+    """Index only positions and line counts. Never retain prompts or log text."""
+    blocks = deque()
+    total = 0
+    header = None
+    with path.open("rb") as stream:
+        while True:
+            position = stream.tell()
+            block = stream.read(65536)
+            if not block:
+                break
+            # LF is a safe UTF-8 seek boundary. Decode complete blocks so
+            # splitlines counts CRLF and Unicode separators as before.
+            if not block.endswith(b"\n"):
+                block += stream.readline()
+            lines = block.decode("utf-8", errors="replace").splitlines()
+            if header is None and b"Prompt: " in block and any(s.startswith("Prompt: ") for s in lines):
+                header = position
+            blocks.append((position, total))
+            total += len(lines)
+            while len(blocks) > 1 and blocks[1][1] <= total - 500:
+                blocks.popleft()
+    return header, blocks[0][0] if blocks else 0, total
+
+
+def _log_prompt(stream):
+    prompt = []
+    for physical in stream:
+        for line in physical.splitlines():
+            if prompt:
+                if line.startswith(("Started:", "Status:", "====")):
+                    return "\n".join(prompt).rstrip()
+                prompt.append(line)
+            elif line.startswith("Prompt: "):
+                prompt.append(line[len("Prompt: "):])
+    return "\n".join(prompt).rstrip()
+
+
+def _saved_log_preview(path):
+    header, tail, total = _log_offsets(path, _file_signature(path))
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        prompt = ""
+        if header is not None:
+            stream.seek(header)
+            prompt = _log_prompt(stream)
+        stream.seek(tail)
+        lines = stream.read().splitlines()[-500:]
+    return {"prompt": prompt, "lines": lines, "total": total}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # Required for SSE; all non-SSE responses send Connection: close
     def log_message(self, format, *args):
@@ -13028,7 +13133,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self._send_cors_headers()
-        self.send_header("Cache-Control", "no-cache")
+        if content_type.startswith(("text/html", "text/css", "text/javascript")):
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Cache-Control", "private, no-cache")
+        else:
+            self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -13106,11 +13215,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/lab" or path == "/lab.html":
             self._serve_html_file("lab.html")
         elif path == "/ui-shell.css":
-            self._send_text((BASE_DIR / "ui-shell.css").read_text(encoding="utf-8"), "text/css;charset=utf-8")
+            self._serve_page_asset("ui-shell.css", "text/css;charset=utf-8")
         elif path == "/ui-shell.js":
-            self._send_text((BASE_DIR / "ui-shell.js").read_text(encoding="utf-8"), "text/javascript;charset=utf-8")
+            self._serve_page_asset("ui-shell.js", "text/javascript;charset=utf-8")
         elif path == "/log-render.js":
-            self._send_text((BASE_DIR / "log-render.js").read_text(encoding="utf-8"), "text/javascript;charset=utf-8")
+            self._serve_page_asset("log-render.js", "text/javascript;charset=utf-8")
         elif path.startswith("/vendor/"):
             self._serve_vendor(path)
         elif path == "/api/files":
@@ -13120,7 +13229,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/events":
             self._api_events()
         elif path == "/api/sessions":
-            self._api_sessions()
+            self._api_sessions(params.get("history_version", [None])[0])
         elif path in ("/api/session/log", "/api/session/output"):
             self._api_session_log(params)
         elif path == "/api/session/chat":
@@ -13901,27 +14010,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._serve_html_file("index.html")
 
     def _serve_html_file(self, filename: str):
-        html_path = BASE_DIR / filename
+        args = WORKSHOP_DIR.as_posix(), PLINY_HOME.as_posix(), _ship_start_prompt_js()
+        self._serve_page_asset(filename, "text/html;charset=utf-8", args)
+
+    def _serve_page_asset(self, filename, content_type, template_args=None):
+        path = BASE_DIR / filename
         try:
-            with open(html_path, "r", encoding="utf-8") as f:
-                content = f.read()
-            # Substitute path placeholders so HTML/JS prompt builders refer to
-            # the operator's configured workshop + install dirs.
-            # {{WORKSHOP_DIR}} and {{PLINY_HOME}} are the only path tokens; the
-            # ship prompt token is a quoted JS string body so the raw file
-            # still parses before substitution.
-            content = (
-                content
-                .replace("{{WORKSHOP_DIR}}", WORKSHOP_DIR.as_posix())
-                .replace("{{PLINY_HOME}}", PLINY_HOME.as_posix())
-                .replace("{{SHIP_START_PROMPT_ESCAPED}}", _ship_start_prompt_js())
-            )
-            # A page load confers no privilege. The overlay only asks for the
-            # one-time pairing code when this browser has no valid session.
-            content = _inject_pairing(content)
-            self._send_text(content, "text/html;charset=utf-8")
+            headers = getattr(self, "headers", {})
+            if not _accepts_gzip(headers):
+                self._send_text(_page_bytes(path, template_args).decode(), content_type)
+                return
+            body, tag = _compressed_asset(path, _file_signature(path), template_args)
         except FileNotFoundError:
             self._send_text(f"<h1>{filename} not found</h1>", "text/html", 500)
+            return
+        unchanged = headers.get("If-None-Match") == tag
+        self.send_response(304 if unchanged else 200)
+        self.send_header("ETag", tag)
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("Connection", "close")
+        self._send_cors_headers()
+        if not unchanged:
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not unchanged:
+            self.wfile.write(body)
 
     # ── Browser pairing ──
 
@@ -14247,18 +14363,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if client in sse_clients:
                     sse_clients.remove(client)
 
-    def _api_sessions(self):
-        history = load_json(SESSIONS_FILE)
-        # Only send last 100 history entries to keep responses fast
-        history = history[-100:] if len(history) > 100 else history
+    def _api_sessions(self, history_version=None):
+        _, rows, version = _json_snapshot(SESSIONS_FILE)
+        missions = []
+        # A bare matching revision was issued only for already named records.
+        # Older records include a second revision for the mission title lookup.
+        if history_version != version and any(isinstance(r, dict) and not r.get("name") and r.get("mission_id")
+                                              for r in rows[-100:]):
+            try:
+                _, missions, mission_version = _json_snapshot(MISSIONS_FILE)
+                version += "." + mission_version
+            except (OSError, ValueError):
+                version += ".unavailable"
+        with active_sessions_lock:
+            active = [s.to_dict() for s in active_sessions.values()]
+        result = {"active": active}
+        # Only clients that opted in may receive a delta. Live counters are
+        # never covered by the history revision.
+        if history_version is not None:
+            result["history_version"] = version
+            if history_version == version:
+                self._send_json(result)
+                return
+
         mission_titles = {}
-        try:
-            missions = load_json(MISSIONS_FILE)
-            if isinstance(missions, list):
-                mission_titles = {m["id"]: m.get("title") or ""
-                                  for m in missions if isinstance(m, dict) and m.get("id")}
-        except Exception:
-            pass
+        if isinstance(missions, list):
+            mission_titles = {m["id"]: m.get("title") or ""
+                              for m in missions if isinstance(m, dict) and m.get("id")}
+        history = [r.copy() if isinstance(r, dict) else r for r in rows[-100:]]
         # Old records predate the name field; derive it on the way out so the
         # history list never falls back to a raw session id.
         for record in history:
@@ -14282,9 +14414,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     mission_id=record.get("mission_id"),
                     target=record.get("target"),
                 )
-        with active_sessions_lock:
-            active = [s.to_dict() for s in active_sessions.values()]
-        self._send_json({"active": active, "history": history})
+        result["history"] = history
+        self._send_json(result)
 
     def _api_session_log(self, params):
         session_id = params.get("id", [""])[0]
@@ -14299,7 +14430,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             session = active_sessions.get(session_id)
         is_desktop = bool(session and session.cu_mode == "desktop")
         if not session:
-            is_desktop = any(r.get("id") == session_id and r.get("cu_mode") == "desktop" for r in load_json(SESSIONS_FILE))
+            is_desktop = any(r.get("id") == session_id and r.get("cu_mode") == "desktop"
+                             for r in load_json(SESSIONS_FILE, read_only=True))
         if is_desktop and not desktop_request_allowed(self):
             self._send_json({"error": "Desktop logs are local and same-origin only"}, 403)
             return
@@ -14313,33 +14445,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             })
             return
         # Check log file
-        if log_file.exists():
-            try:
-                with open(log_file, "r", encoding="utf-8", errors="replace") as f:
-                    lines = f.read().splitlines()
-                # Parse the header prompt: starts on a line beginning with
-                # "Prompt: " and continues until a line beginning with
-                # "Started:" / "Status:" / "=====" (the runtime header rows).
-                prompt = ""
-                for i, ln in enumerate(lines):
-                    if ln.startswith("Prompt: "):
-                        body = [ln[len("Prompt: "):]]
-                        for cont in lines[i+1:]:
-                            if cont.startswith(("Started:", "Status:", "====")):
-                                break
-                            body.append(cont)
-                        prompt = "\n".join(body).rstrip()
-                        break
-                self._send_json({
-                    "id": session_id,
-                    "prompt": prompt,
-                    "lines": lines[-500:],
-                    "total": len(lines),
-                })
-            except Exception as e:
-                self._send_json({"error": str(e)}, 500)
-        else:
+        try:
+            self._send_json({"id": session_id, **_saved_log_preview(log_file)})
+        except FileNotFoundError:
             self._send_json({"error": "log not found"}, 404)
+        except Exception as e:
+            self._send_json({"error": str(e)}, 500)
 
     def _api_schedules(self):
         schedules = load_json(SCHEDULES_FILE)

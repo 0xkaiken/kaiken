@@ -80,6 +80,26 @@ class DashboardDragDropE2E(unittest.TestCase):
     def _wait_count(self, n):
         self.page.wait_for_function(f"MISSION_ATTACH.count() === {n}", timeout=5000)
 
+    def test_session_refresh_keeps_thread_drafts_and_does_not_repoll_chat(self):
+        result = self.page.evaluate("""() => {
+          let polls = 0;
+          pollSessionThread = () => polls++;
+          activeSessions = [{id: 'notes', prompt: 'Notes', elapsed: 1}];
+          renderSessionThreads();
+          document.querySelector('.session-thread-header').click();
+          const input = document.getElementById('thread-input-notes');
+          input.value = 'unsent';
+          activeSessions[0].turn_count = 2;
+          activeSessions.push({id: 'second', prompt: 'More notes'});
+          renderSessionThreads();
+          const updated = document.querySelector('.session-thread-meta').textContent.includes('T2');
+          const draft = document.getElementById('thread-input-notes').value;
+          activeSessions = [];
+          renderSessionThreads();
+          return {polls, draft, updated, stopped: !Object.keys(_sessionThreadPolls).length};
+        }""")
+        self.assertEqual(result, {"polls": 1, "draft": "unsent", "updated": True, "stopped": True})
+
     def test_drop_on_attach_zone_keeps_turkish_name(self):
         hint = self.page.evaluate(
             "getComputedStyle(document.getElementById('mission-attach-summary'), '::before').content")

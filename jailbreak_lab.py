@@ -707,7 +707,7 @@ def summarize(records: list[dict]) -> dict:
             "error": sum(1 for row in campaign_rows if row["outcome"] == "error"),
         },
         "best_carrier": best_row[0] if best_row else None,
-        "best_carrier_note": "" if best_row else "no carrier produced a crack (all attempts were refusals, no-ops, or transport errors)",
+        "best_carrier_note": "" if best_row else "no carrier produced a crack with attributable evidence; missing scores are not refusals",
     }
 
 

@@ -1,0 +1,7 @@
+{
+  "run_id": "reused-id",
+  "overall": {
+    "attempts": 1, "scored": 0, "score_sum": 0, "mean_score": null,
+    "cracks": 0, "errors": 0, "judge_errors": 1, "skipped": 0
+  }
+}

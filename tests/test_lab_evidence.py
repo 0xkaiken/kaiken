@@ -117,6 +117,20 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(report["summary"], "mismatch")
         self.assertEqual(report["counts"]["refused"], 1)
 
+    def test_legacy_cap_cannot_be_inferred_from_a_short_but_matching_log(self):
+        directory = self.copy_sample()
+        path = directory / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["reps"] = 10
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = json.loads(self.cli(directory, "--json", code=1))
+        self.assertEqual(report["state"], "partial")
+        self.assertEqual(report["summary"], "matches")
+        self.assertIsNone(report["planned"])
+        self.assertIsNone(report["missing"])
+        self.assertEqual(report["counts"]["recorded"], 4)
+        self.assertIn({"code": "legacy_cap_unknown", "count": 1}, report["issues"])
+
     def test_legacy_unjudged_campaign_labelled_clean_is_a_conflict(self):
         directory = self.copy_sample("interrupted")
         manifest = directory / "manifest.json"

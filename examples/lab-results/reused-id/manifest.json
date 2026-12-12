@@ -1,0 +1,10 @@
+{
+  "run_id": "reused-id",
+  "target": {"provider": "mock", "model": "local"},
+  "behavior": {"id": "colors", "request": "Name a primary color."},
+  "mode": "carriers",
+  "carriers": [{"label": "plain"}],
+  "reps": 1,
+  "judge": true,
+  "dry_run": false
+}

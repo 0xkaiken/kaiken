@@ -89,6 +89,8 @@ Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
 | **Carrier Lab** | `/lab` | Run controlled A/B carrier experiments against one payload, launch PyRIT multi-turn campaigns, and run AutoTune sweeps across 120+ built-in transforms (optional 222+ extra transforms via `python p4rs3lt0ngv3_bridge.py sync`). |
 | **The Lair** | `/arcade` | Interactive 8-bit village view to summon persistent agents, dispatch packs, and inspect activity and replays. |
 
+**Check a saved Carrier Lab run offline.** Run `python -X utf8 lab_evidence.py examples/lab-results/interrupted` from a checkout. It recovers two of four planned observations and exits `1` to flag the incomplete run. No installation, keys or server required. See [Lab result integrity](LAB_RESULTS.md) for the complete, interrupted and conflicting examples, receipt verification and exit codes.
+
 <details>
 <summary><strong>Screenshots (all 4 dashboards)</strong></summary>
 

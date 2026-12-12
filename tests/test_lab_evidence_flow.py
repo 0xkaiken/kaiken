@@ -133,6 +133,7 @@ def test_no_judgements_never_makes_a_campaign_clean(run_lab):
     assert run_lab(1, [None, None], "--turns", "plain,plain") == 0
     data = lab_api.run_status(RUN_ID)
     assert data["summary"]["by_campaign"][0]["outcome"] == "unscored"
+    assert "all attempts were refusals" not in data["summary"]["best_carrier_note"]
     assert data["evidence"]["mean_score"] is None
     assert data["evidence"]["counts"]["judge_errors"] == 2
     assert data["evidence"]["state"] == "consistent"

@@ -228,7 +228,7 @@ class _Audit:
         except OSError:
             self.issue("unreadable_log")
 
-    def omissions(self):
+    def omissions(self, limit):
         # A stopped campaign can leave a hole *inside* the log. Do not infer
         # a stop from the gap alone, or assume later campaigns stopped too.
         if not (self.planned and self.manifest.get("mode") == "turns"
@@ -242,7 +242,7 @@ class _Audit:
                 self.issue("row_after_stop")
                 self.slots[n] = None
             elif self.slots[n] and self.slots[n][0] == "compliant":
-                stop = min(self.planned, ((n - 1) // width + 1) * width)
+                stop = min(limit, ((n - 1) // width + 1) * width)
                 omitted += stop - n
         return omitted
 
@@ -303,7 +303,14 @@ class _Audit:
         self.manifest = self.document("manifest.json")
         self.planned = self.plan_size()
         self.read_log()
-        omitted = self.omissions()
+        # Old manifests predate persisted caps. A short log cannot tell us
+        # whether a cap or an interruption ended the run.
+        planned = self.planned
+        last = max(self.slots, default=0)
+        if planned and last < planned and "planned_attempts" not in self.manifest:
+            self.issue("legacy_cap_unknown", conflict=False)
+            planned = None
+        omitted = self.omissions(planned or last)
         summary = self.document("summary.json")
         if start != _stamp(self.directory):
             self.issue("files_changed_during_read", conflict=False)
@@ -338,14 +345,13 @@ class _Audit:
             "skipped": totals["skipped"],
             "errors": totals["transport_errors"], "judge_errors": totals["judge_errors"],
         }, verdicts)
-        missing = None if self.planned is None else self.planned - omitted - counts["recorded"]
+        missing = None if planned is None else planned - omitted - counts["recorded"]
         if missing:
-            code = "incomplete_plan" if "planned_attempts" in self.manifest else "legacy_cap_unknown"
-            self.issue(code, conflict=False)
+            self.issue("incomplete_plan", conflict=False)
         return Snapshot({
             "version": 1,
             "state": "conflict" if self.conflict else "partial" if self.issues else "consistent",
-            "planned": self.planned, "omitted": omitted, "missing": missing,
+            "planned": planned, "omitted": omitted, "missing": missing,
             "counts": counts, "mean_score": mean, "summary": comparison,
             "source_hashes_recorded": "evidence_sha256" in summary,
             "issues": list(self.issues.values()), "sha256": self.digests,

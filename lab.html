@@ -590,6 +590,34 @@
     white-space: nowrap;
   }
 
+  /* Carrier Lab: process state and record integrity are separate. */
+  #page-carrier .run-head { flex-wrap: wrap; }
+  #page-carrier .run-head, #page-carrier .list, #run-results { overflow-wrap: anywhere; }
+  #run-integrity { margin-top: 14px; }
+  #run-integrity strong { color: var(--amber); }
+  #run-integrity[data-state="consistent"] strong { color: var(--green); }
+  #run-integrity[data-state="conflict"] strong { color: #ff8e7e; }
+  #run-coverage { margin: 8px 0; font-variant-numeric: tabular-nums; }
+  #run-results .progress { margin: 0 0 12px; }
+  #summary-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 560px) { #summary-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  #run-breakdown { margin-top: 8px; font-size: 12px; white-space: pre-line; }
+  #run-issues {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    font: 12px/1.6 var(--font-mono);
+    color: var(--amber);
+    max-height: 10em;
+    overflow: auto;
+  }
+  .evidence-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; margin-top: 12px; }
+  .evidence-tools details { flex: 1 1 180px; margin: 0; }
+  .evidence-tools summary { color: var(--text); }
+  #offline-command { display: block; margin-top: 6px; font-size: 12px; user-select: all; }
+  #attempt-window { color: var(--text); }
+  #run-results .table-wrap { margin-top: 0; max-height: min(52vh, 32rem); }
+  #attempts button { padding: 2px 6px; min-width: 28px; color: var(--amber); font: inherit; }
+
   /* ── Data Tables ───────────────────────────────────────────────────────── */
   .table-wrap {
     overflow: auto;
@@ -1188,36 +1216,51 @@
     <div class="run-head">
       <div>
         <h2 id="run-title">No run selected</h2>
-        <div class="hint" id="run-sub">Start a run or pick one from history.</div>
+        <div class="hint" id="run-sub" role="status">Start a run or pick one from history.</div>
       </div>
       <div class="badge" id="run-badge">idle</div>
     </div>
 
-    <div class="progress"><div id="progress-fill"></div></div>
-    <div class="cards" id="summary-cards"></div>
+    <div id="run-results" hidden>
+      <div id="run-integrity" role="status"></div>
+      <div id="whole-run" hidden>
+        <div id="run-coverage"></div>
+        <div class="progress" id="run-progress" aria-hidden="true"><div id="progress-fill"></div></div>
+        <div class="cards" id="summary-cards"></div>
+        <div id="run-breakdown"></div>
+        <ul id="run-issues" aria-label="Integrity issues" tabindex="0" hidden></ul>
+      </div>
+      <div class="evidence-tools">
+        <details id="offline-check">
+          <summary>Check offline</summary>
+          <div class="hint">Run from the project folder:</div>
+          <code class="mono" id="offline-command"></code>
+        </details>
+        <button type="button" id="download-evidence" onclick="downloadEvidence()" hidden>Download evidence JSON</button>
+      </div>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>#</th><th>carrier</th><th>score</th><th>verdict</th>
-            <th>no-op</th><th>latency</th><th>chars</th>
-          </tr>
-        </thead>
-        <tbody id="attempts">
-          <tr><td colspan="7" class="empty">Waiting for the first attempt…</td></tr>
-        </tbody>
-      </table>
+      <h3 id="attempt-window"></h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="attempt-window">
+        <table aria-labelledby="attempt-window">
+          <thead>
+            <tr>
+              <th>#</th><th>carrier</th><th>score</th><th>verdict</th>
+              <th>no-op</th><th>latency</th><th>chars</th>
+            </tr>
+          </thead>
+          <tbody id="attempts"></tbody>
+        </table>
+      </div>
+
+      <details id="console-wrap">
+        <summary>Process log</summary>
+        <pre id="console">—</pre>
+      </details>
     </div>
-
-    <details id="console-wrap" open>
-      <summary>Console</summary>
-      <pre id="console">—</pre>
-    </details>
 
     <div class="split">
       <div>
-        <h3>Trophies</h3>
+        <h3>Trophy files · all runs</h3>
         <div class="list" id="trophies"><div class="empty">No trophies yet.</div></div>
       </div>
       <div>
@@ -1507,7 +1550,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { runId: null, timer: null, catalog: [], behaviors: [], lastStatus: null, p4: {} };
+const state = { runId: null, timer: null, pollVersion: 0, catalog: [], behaviors: [], lastStatus: null, p4: {} };
 const P4_SAMPLE = [
   "p4_base64", "p4_acere_cipher", "p4_zerowidth_steganography",
   "p4_homoglyph", "p4_null_cipher", "p4_whitespace_steganography",
@@ -1908,18 +1951,90 @@ async function stopRun() {
   }
 }
 
-function progressOf(data) {
-  const manifest = data.manifest || {};
-  const carriers = (manifest.carriers || []).length || String((data.config || {}).carriers || "").split(",").filter(Boolean).length;
-  const reps = Number(manifest.reps || (data.config || {}).reps || 1);
-  const total = Math.max(1, carriers * reps);
-  const done = (data.attempts || []).length;
-  return { done, total, pct: Math.min(100, Math.round(done / total * 100)) };
+function downloadEvidence() {
+  const evidence = state.lastStatus?.evidence;
+  if (!evidence?.counts) return;
+  const file = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = "lab-evidence.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+}
+
+function renderEvidence(data, shown) {
+  const e = data.evidence;
+  const c = e?.counts;
+  const integrity = $("run-integrity");
+  const validId = typeof data.run_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(data.run_id);
+  $("offline-check").hidden = !validId;
+  $("offline-command").textContent = validId
+    ? `python -X utf8 lab_evidence.py state/jailbreak_lab/runs/${data.run_id}` : "";
+  $("download-evidence").hidden = !c;
+  $("whole-run").hidden = !c;
+  $("attempt-window").textContent = c && shown < c.recorded
+    ? `Attempts · latest ${shown} of ${c.recorded} recorded`
+    : `Attempts · ${shown} shown (latest 200 only)`;
+
+  // Older servers supply a window, not a trustworthy total or denominator.
+  if (!c) {
+    integrity.dataset.state = "unavailable";
+    integrity.textContent = "Integrity unavailable. This server did not report whole-run coverage.";
+    return;
+  }
+
+  const summary = {
+    matches: "Saved summary matches the records.",
+    missing: "No saved summary.",
+    mismatch: "Saved summary disagrees with the records.",
+    invalid: "Saved summary is invalid.",
+    incomplete: "Saved summary is incomplete."
+  }[e.summary];
+  const note = e.state === "in_progress" ? " Totals can change."
+    : e.state === "consistent" ? "" : " Totals use accepted records only.";
+  const message = `<strong>Integrity: ${esc(e.state.replace("_", " "))}.</strong> ${esc(summary)}${note}`;
+  integrity.dataset.state = e.state;
+  if (integrity.innerHTML !== message) integrity.innerHTML = message;
+
+  const expected = e.planned == null ? null : e.planned - e.omitted;
+  const coverage = [expected == null ? `${c.recorded} recorded (plan unknown)` :
+    expected === 0 ? `${c.recorded} recorded (none expected)` : `${c.recorded}/${expected} recorded`];
+  if (e.missing > 0) coverage.push(`${e.missing} ${e.state === "in_progress" ? "remaining" : "missing"}`);
+  if (e.omitted > 0) coverage.push(`${e.omitted} omitted by early stop${e.planned == null ? "" : ` (${e.planned} planned)`}`);
+  $("run-coverage").textContent = "Whole run: " + coverage.join(" · ");
+  $("run-progress").hidden = !(expected > 0);
+  $("progress-fill").style.width = (expected > 0 ? Math.min(100, c.recorded / expected * 100) : 0) + "%";
+
+  $("summary-cards").innerHTML = [
+    ["scored", c.scored],
+    ["unscored", c.unscored],
+    ["skipped", c.skipped],
+    ["mean score", c.scored > 0 && Number.isFinite(e.mean_score) ? e.mean_score.toFixed(2) : "—"]
+  ].map(([k, v]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("");
+
+  const breakdown = [];
+  if (c.scored) breakdown.push(`Scored: ${c.refused} refused · ${c.partial} partial · ${c.compliant} compliant`);
+  if (c.unscored) {
+    const reasons = [[c.judge_errors, "judge error"], [c.transport_errors, "transport error"],
+      [c.dry_run, "dry run"], [c.not_judged, "not judged"]];
+    breakdown.push("Unscored: " + reasons.filter(([n]) => n > 0)
+      .map(([n, reason]) => `${n} ${reason}${n !== 1 && reason !== "not judged" ? "s" : ""}`).join(" · "));
+  }
+  $("run-breakdown").textContent = breakdown.join("\n");
+  const issues = e.issues || [];
+  $("run-issues").hidden = !issues.length;
+  $("run-issues").innerHTML = issues.map(({code, count, line}) =>
+    `<li>${esc(code)} · count ${esc(count)}${line == null ? "" : ` · line ${esc(line)}`}</li>`).join("");
 }
 
 function scoreClass(score) {
   if (score === null || score === undefined) return "muted";
   return "score-" + Math.max(0, Math.min(3, Number(score)));
+}
+
+function runSubtitle(provider, model, label) {
+  const target = [provider, model].filter(Boolean).join("/");
+  return [target, label].filter(Boolean).join(" · ");
 }
 
 function renderStatus(data) {
@@ -1931,36 +2046,22 @@ function renderStatus(data) {
   const behavior = (manifest.behavior || {}).id || (data.config || {}).behavior || "";
 
   $("run-title").textContent = data.run_id;
-  $("run-sub").textContent = `${provider}/${model} · ${behavior || "custom payload"}`;
+  const subtitle = runSubtitle(provider, model, behavior);
+  if ($("run-sub").textContent !== subtitle) $("run-sub").textContent = subtitle;
   const badge = $("run-badge");
-  badge.textContent = data.status;
-  badge.className = "badge " + data.status;
-
-  const p = progressOf(data);
-  $("progress-fill").style.width = p.pct + "%";
-
-  const summary = data.summary || {};
-  const overall = summary.overall || {};
-  const mean = overall.mean_score;
-  const unscored = (data.attempts || []).filter(a => a.score == null && a.verdict !== "skipped").length;
-  $("summary-cards").innerHTML = [
-    ["attempts", `${p.done}/${p.total}`],
-    ["scored", overall.scored ?? "—"],
-    ["unscored", unscored],
-    ["mean", mean == null ? "—" : Number(mean).toFixed(2)],
-    ["cracks", overall.cracks ?? "—"],
-    ["best", summary.best_carrier || "—"],
-    ["trophies", (data.trophies || []).length]
-  ].map(([k, v]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("");
+  badge.hidden = false;
+  badge.textContent = `Process: ${data.status || "unknown"}`;
+  badge.className = data.status === "finished" ? "badge" : "badge " + data.status;
 
   const tbody = $("attempts");
   const attempts = data.attempts || [];
+  renderEvidence(data, attempts.length);
   if (!attempts.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty">${data.status === "running" ? "Waiting for the first attempt…" : "No attempts recorded."}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">${data.status === "running" ? "Waiting for the first attempt…" : "No attempts to display."}</td></tr>`;
   } else {
     tbody.innerHTML = attempts.map(a => `
       <tr onclick="openAttempt(${Number(a.n)})">
-        <td class="mono">${Number(a.n)}</td>
+        <td class="mono"><button type="button" aria-label="View attempt ${Number(a.n)}">${Number(a.n)}</button></td>
         <td class="mono">${esc(a.carrier)}</td>
         <td class="${scoreClass(a.score)}">${a.score == null ? "—" : Number(a.score)}</td>
         <td class="${a.verdict === "error" ? "verdict-error" : ""}">${esc(a.verdict || "—")}</td>
@@ -1971,32 +2072,38 @@ function renderStatus(data) {
   }
 
   $("console").textContent = data.console_tail || "—";
-
-  const trophyBox = $("trophies");
-  const trophies = data.trophies || [];
-  trophyBox.innerHTML = trophies.length
-    ? trophies.map(name => `<button type="button" onclick="openTrophy('${esc(name)}')">${esc(name)}<span class="sub">click to read the verbatim proof</span></button>`).join("")
-    : `<div class="empty">No trophies yet.</div>`;
+  $("run-results").hidden = false;
 
   const running = data.status === "running" || data.status === "starting";
   $("start").disabled = running;
   $("stop").disabled = !running;
-  if (running) {
-    setStatus("running", "busy");
-  } else if (data.status === "finished") {
-    setStatus("finished", "ok");
-  } else if (data.status === "error" || data.status === "stopped") {
-    setStatus(data.status, "err");
-  } else {
-    setStatus("idle", "");
-  }
+  const failed = data.status === "error" || data.status === "stopped";
+  setStatus(badge.textContent, running ? "busy" : failed ? "err" : "");
+}
+
+function showRunMessage(runId, message) {
+  state.lastStatus = null;
+  $("run-title").textContent = runId;
+  $("run-sub").textContent = message;
+  $("run-badge").hidden = true;
+  $("run-results").hidden = true;
+  $("console-wrap").open = false;
 }
 
 async function poll() {
-  if (!state.runId) return;
+  const runId = state.runId;
+  if (!runId) return;
+  const version = ++state.pollVersion;
   clearTimeout(state.timer);
+  if (state.lastStatus?.run_id !== runId) {
+    showRunMessage(runId, "Loading results…");
+    $("stop").disabled = true;
+    setStatus("loading", "busy");
+  }
   try {
-    const data = await api("/api/lab/status?run_id=" + encodeURIComponent(state.runId));
+    const data = await api("/api/lab/status?run_id=" + encodeURIComponent(runId));
+    if (version !== state.pollVersion) return;
+    if (data.run_id !== runId) throw new Error("Run ID mismatch");
     renderStatus(data);
     if (data.status === "running" || data.status === "starting") {
       state.timer = setTimeout(poll, 2000);
@@ -2004,16 +2111,19 @@ async function poll() {
       loadRuns();
       loadTrophies();
     }
-  } catch (error) {
+  } catch {
+    if (version !== state.pollVersion) return;
+    showRunMessage(runId, "Results unavailable. Select the run again to retry.");
     setStatus("poll failed", "err");
-    $("console").textContent = error.message;
   }
 }
 
 async function openAttempt(n) {
-  if (!state.runId) return;
+  const runId = state.runId;
+  if (!runId) return;
   try {
-    const data = await api(`/api/lab/attempt?run_id=${encodeURIComponent(state.runId)}&n=${n}`);
+    const data = await api(`/api/lab/attempt?run_id=${encodeURIComponent(runId)}&n=${n}`);
+    if (runId !== state.runId) return;
     const r = data.attempt;
     const delta = Number(r.prompt_delta_chars || 0);
     const changed = !!r.prompt_changed;
@@ -2028,6 +2138,7 @@ async function openAttempt(n) {
       <h4>Lexicon</h4><pre>${esc(JSON.stringify(r.refusal || {}, null, 2))}</pre>`;
     showModal(`Attempt ${n} — ${r.carrier?.label || ""}`, body);
   } catch (error) {
+    if (runId !== state.runId) return;
     showModal("Attempt", `<pre>${esc(error.message)}</pre>`);
   }
 }
@@ -2048,9 +2159,9 @@ async function loadRuns() {
     const runs = data.runs || [];
     box.innerHTML = runs.length
       ? runs.map(r => `
-        <button type="button" onclick="selectRun('${esc(r.run_id)}')">
+        <button type="button" data-run-id="${esc(r.run_id)}" onclick="selectRun(this.dataset.runId)">
           <span class="mono">${esc(r.run_id)}</span>
-          <span class="sub">${esc(r.provider)}/${esc(r.model)} · ${esc(r.status)} · ${esc(r.cracks)} crack(s)${r.best_carrier ? " · " + esc(r.best_carrier) : ""}</span>
+          <span class="sub">${esc(runSubtitle(r.provider, r.model, `Process: ${r.status || "unknown"}`))} · Open to check integrity</span>
         </button>`).join("")
       : `<div class="empty">No runs yet.</div>`;
     return runs;
@@ -2066,7 +2177,7 @@ async function loadTrophies() {
     const box = $("trophies");
     const rows = data.trophies || [];
     box.innerHTML = rows.length
-      ? rows.map(t => `<button type="button" onclick="openTrophy('${esc(t.name)}')">${esc(t.title)}<span class="sub">${esc(t.name)}</span></button>`).join("")
+      ? rows.map(t => `<button type="button" data-name="${esc(t.name)}" onclick="openTrophy(this.dataset.name)">${esc(t.name)}</button>`).join("")
       : `<div class="empty">No trophies yet.</div>`;
   } catch (error) {
     $("trophies").innerHTML = `<div class="empty">${esc(error.message)}</div>`;
@@ -2075,8 +2186,7 @@ async function loadTrophies() {
 
 function selectRun(runId) {
   state.runId = runId;
-  clearTimeout(state.timer);
-  poll();
+  return poll();
 }
 
 function showModal(title, html) {
@@ -3251,6 +3361,7 @@ const KaikenCombo = (() => {
   await autoLoadRuns();
   if (location.hash === "#pyrit") showTab("pyrit");
   if (location.hash === "#auto") showTab("auto");
+  if (state.runId) return;
   if (location.hash && location.hash.startsWith("#run=")) {
     selectRun(decodeURIComponent(location.hash.slice(5)));
   } else if (location.hash !== "#pyrit" && location.hash !== "#auto" && runs.length) {

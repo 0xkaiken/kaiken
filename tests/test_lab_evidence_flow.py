@@ -127,3 +127,49 @@ def test_legacy_duplicate_attempt_number_has_no_unambiguous_detail(run_lab):
         stream.write(json.dumps(duplicate) + "\n")
     assert lab_api.attempt_detail(RUN_ID, 1) is None
     assert lab_api.run_status(RUN_ID)["evidence"]["state"] == "conflict"
+
+
+def test_no_judgements_never_makes_a_campaign_clean(run_lab):
+    assert run_lab(1, [None, None], "--turns", "plain,plain") == 0
+    data = lab_api.run_status(RUN_ID)
+    assert data["summary"]["by_campaign"][0]["outcome"] == "unscored"
+    assert data["evidence"]["mean_score"] is None
+    assert data["evidence"]["counts"]["judge_errors"] == 2
+    assert data["evidence"]["state"] == "consistent"
+
+
+def test_new_summary_detects_a_changed_reply_with_unchanged_totals(run_lab):
+    assert run_lab(1, [0]) == 0
+    path = lab_api.RUNS_ROOT / RUN_ID / "attempts.jsonl"
+    path.write_bytes(path.read_bytes().replace(b"Blue.", b"Pink."))
+    report = lab_api.run_status(RUN_ID)["evidence"]
+    assert report["counts"]["scored"] == 1
+    assert report["state"] == "conflict"
+    assert {"code": "source_digest_mismatch", "count": 1} in report["issues"]
+
+
+def test_stale_running_metadata_does_not_override_stored_exit_or_rewrite_history(run_lab, tmp_path):
+    assert run_lab(1, [0]) == 0
+    meta = lab_api.RUNS_ROOT / RUN_ID / "meta.json"
+    meta.write_text('{"status":"running","returncode":1}', encoding="utf-8")
+    before = snapshot(tmp_path)
+    status = lab_api.run_status(RUN_ID)
+    assert status["status"] == "error"
+    assert status["evidence"]["state"] == "consistent"
+    assert lab_api.list_runs()[0]["status"] == "error"
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("options, replies, kind", [
+    (["--dry-run"], [], "dry_run"),
+    ([], [""], "transport_errors"),
+])
+def test_unscored_outcomes_never_double_count_as_judge_errors(run_lab, options, replies, kind):
+    assert run_lab(1, [], *options, replies=replies) == 0
+    data = lab_api.run_status(RUN_ID)
+    assert data["summary"]["overall"]["judge_errors"] == 0
+    evidence = data["evidence"]
+    assert evidence["state"] == "consistent"
+    assert evidence["counts"][kind] == evidence["counts"]["unscored"] == 1
+    assert evidence["counts"]["refused"] == evidence["counts"]["scored"] == 0
+    assert evidence["mean_score"] is None

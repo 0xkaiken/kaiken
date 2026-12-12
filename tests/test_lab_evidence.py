@@ -88,3 +88,51 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("Receipt matches", self.cli(directory, "--check", receipt, code=1))
         self.cli(directory, "--save", directory / "summary.json", code=2)
         self.assertEqual({p.name: p.read_bytes() for p in directory.iterdir()}, before)
+
+    def test_invalid_scores_and_foreign_rows_cannot_contribute_to_results(self):
+        directory = self.copy_sample()
+        log = directory / "attempts.jsonl"
+        rows = [json.loads(line) for line in log.read_bytes().splitlines()]
+        rows[0]["judge"]["score"] = False
+        rows[1]["run_id"] = "unrelated"
+        rows[2]["judge"]["score"] = 3
+        log.write_text("[]\n" + "\n".join(map(json.dumps, rows)), encoding="utf-8")
+        report = json.loads(self.cli(directory, "--json", code=1))
+        self.assertEqual(report["state"], "conflict")
+        self.assertEqual(report["counts"]["recorded"], 1)
+        self.assertEqual(report["mean_score"], 1)
+        self.assertEqual(report["issues"][:4], [
+            {"code": code, "line": line, "count": 1}
+            for line, code in enumerate(("invalid_json", "invalid_score", "run_id_mismatch",
+                                         "score_with_error"), 1)
+        ])
+
+    def test_stale_verdict_counts_do_not_pass_as_matching_totals(self):
+        directory = self.copy_sample()
+        path = directory / "summary.json"
+        summary = json.loads(path.read_bytes())
+        summary["overall"]["verdict_refused"] = 3
+        path.write_text(json.dumps(summary), encoding="utf-8")
+        report = json.loads(self.cli(directory, "--json", code=1))
+        self.assertEqual(report["summary"], "mismatch")
+        self.assertEqual(report["counts"]["refused"], 1)
+
+    def test_legacy_unjudged_campaign_labelled_clean_is_a_conflict(self):
+        directory = self.copy_sample("interrupted")
+        manifest = directory / "manifest.json"
+        data = json.loads(manifest.read_bytes())
+        data.update(mode="turns", reps=1, carriers=[{"label": "plain"}], planned_attempts=1)
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        (directory / "attempts.jsonl").write_text(json.dumps({
+            "run_id": "interrupted", "n": 1, "campaign": "c1", "carrier": {"label": "plain"},
+            "judge": {"score": None, "error": "timeout"},
+        }), encoding="utf-8")
+        (directory / "summary.json").write_text(json.dumps({
+            "run_id": "interrupted",
+            "overall": {"scored": 0, "attempts": 1, "mean_score": None, "cracks": 0},
+            "by_campaign": [{"campaign": "c1", "scored_turns": 0, "outcome": "clean"}],
+        }), encoding="utf-8")
+        report = json.loads(self.cli(directory, "--json", code=1))
+        self.assertEqual(report["state"], "conflict")
+        self.assertEqual(report["counts"]["refused"], 0)
+        self.assertIn({"code": "unscored_campaign_as_clean", "count": 1}, report["issues"])

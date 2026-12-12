@@ -687,6 +687,8 @@ def summarize(records: list[dict]) -> dict:
             row["outcome"] = "dry"
         elif row["scored_turns"] == 0 and row["error_turns"]:
             row["outcome"] = "error"
+        elif row["scored_turns"] == 0:
+            row["outcome"] = "unscored"
     campaign_rows = sorted(campaigns.values(), key=lambda r: r["campaign"])
     cracked = sum(1 for row in campaign_rows if row["outcome"] == "cracked")
     scored_campaigns = sum(1 for row in campaign_rows if row["scored_turns"] > 0)

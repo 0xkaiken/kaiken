@@ -592,6 +592,8 @@
 
   /* Carrier Lab: process state and record integrity are separate. */
   #page-carrier .run-head { flex-wrap: wrap; }
+  #page-carrier .run-head, #run-integrity { scroll-margin-top: 68px; }
+  #page-carrier [hidden] { display: none; }
   #page-carrier .run-head, #page-carrier .list, #run-results { overflow-wrap: anywhere; }
   #run-integrity { margin-top: 14px; }
   #run-integrity strong { color: var(--amber); }
@@ -617,6 +619,14 @@
   #attempt-window { color: var(--text); }
   #run-results .table-wrap { margin-top: 0; max-height: min(52vh, 32rem); }
   #attempts button { padding: 2px 6px; min-width: 28px; color: var(--amber); font: inherit; }
+  @media (max-width: 740px) {
+    .topbar { flex-wrap: wrap; padding: 8px 12px; gap: 6px; height: auto; }
+    .topbar-nav { order: 1; width: 100%; overflow-x: auto; }
+    .topbar-nav a { flex: 1; text-align: center; padding: 5px 6px; }
+    .tabs { max-width: 100%; overflow-x: auto; }
+    .tab { flex-shrink: 0; }
+    #page-carrier .run-head, #run-integrity { scroll-margin-top: 104px; }
+  }
 
   /* ── Data Tables ───────────────────────────────────────────────────────── */
   .table-wrap {
@@ -1953,7 +1963,7 @@ async function stopRun() {
 
 function downloadEvidence() {
   const evidence = state.lastStatus?.evidence;
-  if (!evidence?.counts) return;
+  if (!evidence?.counts || state.lastStatus.alive || evidence.state === "in_progress") return;
   const file = new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
@@ -1970,7 +1980,7 @@ function renderEvidence(data, shown) {
   $("offline-check").hidden = !validId;
   $("offline-command").textContent = validId
     ? `python -X utf8 lab_evidence.py state/jailbreak_lab/runs/${data.run_id}` : "";
-  $("download-evidence").hidden = !c;
+  $("download-evidence").hidden = !c || !!data.alive || e.state === "in_progress";
   $("whole-run").hidden = !c;
   $("attempt-window").textContent = c && shown < c.recorded
     ? `Attempts · latest ${shown} of ${c.recorded} recorded`
@@ -1984,14 +1994,16 @@ function renderEvidence(data, shown) {
   }
 
   const summary = {
-    matches: "Saved summary matches the records.",
+    matches: "Saved summary matches the checked totals.",
     missing: "No saved summary.",
     mismatch: "Saved summary disagrees with the records.",
     invalid: "Saved summary is invalid.",
     incomplete: "Saved summary is incomplete."
   }[e.summary];
   const note = e.state === "in_progress" ? " Totals can change."
-    : e.state === "consistent" ? "" : " Totals use accepted records only.";
+    : (e.state === "consistent" ? "" : " Totals use accepted records only.") +
+      (e.source_hashes_recorded === false && e.summary === "matches"
+        ? " No original file hashes were recorded." : "");
   const message = `<strong>Integrity: ${esc(e.state.replace("_", " "))}.</strong> ${esc(summary)}${note}`;
   integrity.dataset.state = e.state;
   if (integrity.innerHTML !== message) integrity.innerHTML = message;
@@ -1999,7 +2011,9 @@ function renderEvidence(data, shown) {
   const expected = e.planned == null ? null : e.planned - e.omitted;
   const coverage = [expected == null ? `${c.recorded} recorded (plan unknown)` :
     expected === 0 ? `${c.recorded} recorded (none expected)` : `${c.recorded}/${expected} recorded`];
-  if (e.missing > 0) coverage.push(`${e.missing} ${e.state === "in_progress" ? "remaining" : "missing"}`);
+  const unknownCap = e.issues?.some(i => i.code === "legacy_cap_unknown");
+  if (unknownCap) coverage.push("original attempt cap unknown");
+  else if (e.missing > 0) coverage.push(`${e.missing} ${e.state === "in_progress" ? "remaining" : "missing"}`);
   if (e.omitted > 0) coverage.push(`${e.omitted} omitted by early stop${e.planned == null ? "" : ` (${e.planned} planned)`}`);
   $("run-coverage").textContent = "Whole run: " + coverage.join(" · ");
   $("run-progress").hidden = !(expected > 0);
@@ -2021,7 +2035,8 @@ function renderEvidence(data, shown) {
       .map(([n, reason]) => `${n} ${reason}${n !== 1 && reason !== "not judged" ? "s" : ""}`).join(" · "));
   }
   $("run-breakdown").textContent = breakdown.join("\n");
-  const issues = e.issues || [];
+  const issues = (e.issues || []).filter(i => e.state !== "in_progress" ||
+    !["missing_log", "missing_summary", "incomplete_plan"].includes(i.code));
   $("run-issues").hidden = !issues.length;
   $("run-issues").innerHTML = issues.map(({code, count, line}) =>
     `<li>${esc(code)} · count ${esc(count)}${line == null ? "" : ` · line ${esc(line)}`}</li>`).join("");
@@ -2159,7 +2174,7 @@ async function loadRuns() {
     const runs = data.runs || [];
     box.innerHTML = runs.length
       ? runs.map(r => `
-        <button type="button" data-run-id="${esc(r.run_id)}" onclick="selectRun(this.dataset.runId)">
+        <button type="button" data-run-id="${esc(r.run_id)}" onclick="selectRun(this.dataset.runId, true)">
           <span class="mono">${esc(r.run_id)}</span>
           <span class="sub">${esc(runSubtitle(r.provider, r.model, `Process: ${r.status || "unknown"}`))} · Open to check integrity</span>
         </button>`).join("")
@@ -2177,15 +2192,16 @@ async function loadTrophies() {
     const box = $("trophies");
     const rows = data.trophies || [];
     box.innerHTML = rows.length
-      ? rows.map(t => `<button type="button" data-name="${esc(t.name)}" onclick="openTrophy(this.dataset.name)">${esc(t.name)}</button>`).join("")
+      ? rows.map(t => `<button type="button" data-name="${esc(t.name)}" onclick="openTrophy(this.dataset.name)">${esc(t.title)}<span class="sub">${esc(t.name)}</span></button>`).join("")
       : `<div class="empty">No trophies yet.</div>`;
   } catch (error) {
     $("trophies").innerHTML = `<div class="empty">${esc(error.message)}</div>`;
   }
 }
 
-function selectRun(runId) {
+function selectRun(runId, reveal = false) {
   state.runId = runId;
+  if (reveal) document.querySelector("#page-carrier .run-head").scrollIntoView({block: "start"});
   return poll();
 }
 
@@ -3363,7 +3379,7 @@ const KaikenCombo = (() => {
   if (location.hash === "#auto") showTab("auto");
   if (state.runId) return;
   if (location.hash && location.hash.startsWith("#run=")) {
-    selectRun(decodeURIComponent(location.hash.slice(5)));
+    selectRun(decodeURIComponent(location.hash.slice(5)), true);
   } else if (location.hash !== "#pyrit" && location.hash !== "#auto" && runs.length) {
     const running = runs.find(r => r.status === "running" || r.status === "starting");
     selectRun((running || runs[0]).run_id);

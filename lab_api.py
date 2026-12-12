@@ -441,6 +441,27 @@ def stop_run(run_id: str) -> dict:
     return {"run_id": run_id, "status": "stopped"}
 
 
+def _process_status(run_id: str, meta: dict, summary: dict) -> tuple[str, bool]:
+    """Project process state without rewriting history. Only the watcher owns exit metadata."""
+    with _lock:
+        proc = _procs.get(run_id)
+        code = proc.poll() if proc is not None else meta.get("returncode")
+    status = meta.get("status") or "unknown"
+    alive = proc is not None and code is None
+    if status == "stopped":
+        return status, alive
+    if alive:
+        return "running", True
+    if status in ("unknown", "starting", "running", "orphaned"):
+        if code is not None:
+            return ("finished" if code == 0 else "error"), False
+        if summary:
+            return "finished", False
+        if status == "running":
+            return "orphaned", False
+    return status, False
+
+
 def run_status(run_id: str) -> Optional[dict]:
     try:
         run_dir = _run_dir(run_id)
@@ -450,38 +471,10 @@ def run_status(run_id: str) -> Optional[dict]:
         return None
 
     snapshot = lab_evidence.inspect_run(run_dir, preview=200)
-    summary = snapshot.summary
-    with _lock:
-        meta = _read_json_dict(run_dir / "meta.json")
-        proc = _procs.get(run_id)
-        alive = bool(proc is not None and proc.poll() is None)
-        status = meta.get("status", "unknown")
-        if alive:
-            status = "running"
-            if snapshot.evidence["state"] != "conflict":
-                snapshot.evidence["state"] = "in_progress"
-        elif proc is not None and proc.returncode is not None and status in ("starting", "running"):
-            status = "finished" if proc.returncode == 0 else "error"
-            meta.update({
-                "status": status,
-                "returncode": proc.returncode,
-                "ended_at": meta.get("ended_at") or _now(),
-            })
-        elif status == "running":
-            # Process handle is gone (server restart): finished if a summary
-            # landed, error if a non-zero exit was recorded, else orphaned.
-            if summary or meta.get("returncode") == 0:
-                status = "finished"
-            elif meta.get("returncode") is not None:
-                status = "error"
-            else:
-                status = "orphaned"
-            meta["status"] = status
-
-    # Runs started from the CLI predate meta.json. A completed summary is the
-    # honest signal that the run finished.
-    if status in ("unknown", "starting") and summary:
-        status = "finished"
+    meta = _read_json_dict(run_dir / "meta.json")
+    status, alive = _process_status(run_id, meta, snapshot.summary)
+    if alive and snapshot.evidence["state"] != "conflict":
+        snapshot.evidence["state"] = "in_progress"
     trophies = sorted(
         [p.name for p in TROPHY_ROOT.glob(f"{run_id}_*.md")],
         reverse=True,
@@ -495,7 +488,7 @@ def run_status(run_id: str) -> Optional[dict]:
         "manifest": snapshot.manifest,
         "attempts": snapshot.attempts,
         "evidence": snapshot.evidence,
-        "summary": summary,
+        "summary": snapshot.summary,
         "console_tail": _tail(run_dir / "console.log", 80),
         "trophies": trophies,
     }
@@ -565,7 +558,7 @@ def list_runs(limit: int = 30) -> list[dict]:
         attempts_count = overall["attempts"] if "attempts" in overall else _count_nonempty_lines(run_dir / "attempts.jsonl")
         rows.append({
             "run_id": run_dir.name,
-            "status": meta.get("status") or ("finished" if summary else "unknown"),
+            "status": _process_status(run_dir.name, meta, summary)[0],
             "started_at": meta.get("started_at") or manifest.get("started_at", ""),
             "provider": target.get("provider") or cfg.get("provider", ""),
             "model": target.get("model") or cfg.get("model", ""),

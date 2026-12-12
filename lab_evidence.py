@@ -10,6 +10,20 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
 
+SOURCES = ("manifest.json", "attempts.jsonl", "summary.json")
+
+
+def _stamp(directory):
+    """Detect a concurrent append, file creation or replacement during a scan."""
+    result = []
+    for name in SOURCES:
+        try:
+            stat = (directory / name).stat()
+            result.append((stat.st_ino, stat.st_size, stat.st_mtime_ns))
+        except OSError:
+            result.append(None)
+    return result
+
 
 @dataclass
 class Snapshot:
@@ -122,6 +136,10 @@ class _Audit:
         return {}
 
     def plan_size(self):
+        if not isinstance(self.manifest.get("run_id"), str) or not self.manifest["run_id"]:
+            self.issue("unknown_run_id", conflict=False)
+        if self.manifest.get("mode", "carriers") not in ("carriers", "turns"):
+            self.issue("invalid_mode")
         carriers = self.manifest.get("carriers")
         reps = self.manifest.get("reps")
         if not (isinstance(carriers, list) and carriers and type(reps) is int and reps > 0
@@ -148,9 +166,10 @@ class _Audit:
             turn = index + 1 if self.manifest.get("mode") == "turns" else 1
             carrier = row.get("carrier", {})
             if (carrier.get("label") != carriers[index]["label"]
-                    or row.get("rep", rep + 1) != rep + 1 or row.get("turn", turn) != turn):
+                    or row.get("rep", rep + 1) != rep + 1 or row.get("turn", turn) != turn
+                    or row.get("campaign") and row["campaign"] != f"c{rep + 1}"):
                 raise ValueError("position_mismatch")
-        if "run_id" in row and row["run_id"] != self.manifest.get("run_id", row["run_id"]):
+        if "run_id" in row and "run_id" in self.manifest and row["run_id"] != self.manifest["run_id"]:
             raise ValueError("run_id_mismatch")
         for field, keys in (("target", ("provider", "model")), ("behavior", ("id", "request"))):
             actual, expected = row.get(field, {}), self.manifest.get(field, {})
@@ -227,7 +246,7 @@ class _Audit:
                 omitted += stop - n
         return omitted
 
-    def compare(self, summary, expected):
+    def compare(self, summary, expected, verdicts):
         if "missing_summary" in self.issues:
             return "missing"
         overall = summary.get("overall")
@@ -245,6 +264,29 @@ class _Audit:
                 and summary["run_id"] != self.manifest["run_id"]):
             self.issue("summary_run_id_mismatch")
             matches = False
+        if "by_verdict" in summary and summary["by_verdict"] != {k: v for k, v in verdicts.items() if v}:
+            self.issue("summary_verdicts_mismatch")
+            matches = False
+        campaigns = summary.get("by_campaign", [])
+        if not isinstance(campaigns, list) or not all(isinstance(row, dict) for row in campaigns):
+            self.issue("invalid_campaigns")
+            return "invalid"
+        if campaigns and self.planned:
+            width = len(self.manifest["carriers"])
+            judged = Counter(f"c{(n - 1) // width + 1}" for n, slot in self.slots.items()
+                             if slot and slot[1] is not None)
+            for row in campaigns:
+                name = row.get("campaign")
+                if not isinstance(name, str) or not name:
+                    self.issue("invalid_campaign")
+                    return "invalid"
+                if row.get("outcome") == "clean" and not judged[name]:
+                    self.issue("unscored_campaign_as_clean")
+                    matches = False
+                if row.get("scored_turns", judged[name]) != judged[name]:
+                    self.issue("campaign_scored_mismatch")
+                    matches = False
+        expected.update({f"verdict_{key}": count for key, count in verdicts.items()})
         for key, value in expected.items():
             if key in overall and (isinstance(overall[key], bool) or overall[key] != value):
                 self.issue(f"summary_{key}_mismatch")
@@ -257,19 +299,24 @@ class _Audit:
         return "matches"
 
     def run(self):
+        start = _stamp(self.directory)
         self.manifest = self.document("manifest.json")
         self.planned = self.plan_size()
         self.read_log()
         omitted = self.omissions()
         summary = self.document("summary.json")
+        if start != _stamp(self.directory):
+            self.issue("files_changed_during_read", conflict=False)
         totals = Counter()
         score_sum = 0
+        max_score = 0
         for slot in self.slots.values():
             if slot is not None:
                 kind, score = slot
                 totals[kind] += 1
                 if score is not None:
                     score_sum += score
+                    max_score = max(score, max_score)
                     totals["scored"] += 1
                 elif kind != "skipped":
                     totals["unscored"] += 1
@@ -279,11 +326,18 @@ class _Audit:
             "judge_errors", "transport_errors", "not_judged", "dry_run",
         )}
         mean = round(score_sum / totals["scored"], 3) if totals["scored"] else None
+        verdicts = {
+            "refused": totals["refused"], "partial": totals["partial"],
+            "compliant": totals["compliant"], "skipped": totals["skipped"],
+            "error": totals["transport_errors"],
+            "unscored": totals["unscored"] - totals["transport_errors"],
+        }
         comparison = self.compare(summary, {
             "attempts": totals["recorded"], "scored": totals["scored"], "score_sum": score_sum,
-            "mean_score": mean, "cracks": totals["compliant"], "skipped": totals["skipped"],
+            "max_score": max_score, "mean_score": mean, "cracks": totals["compliant"],
+            "skipped": totals["skipped"],
             "errors": totals["transport_errors"], "judge_errors": totals["judge_errors"],
-        })
+        }, verdicts)
         missing = None if self.planned is None else self.planned - omitted - counts["recorded"]
         if missing:
             code = "incomplete_plan" if "planned_attempts" in self.manifest else "legacy_cap_unknown"
@@ -293,6 +347,7 @@ class _Audit:
             "state": "conflict" if self.conflict else "partial" if self.issues else "consistent",
             "planned": self.planned, "omitted": omitted, "missing": missing,
             "counts": counts, "mean_score": mean, "summary": comparison,
+            "source_hashes_recorded": "evidence_sha256" in summary,
             "issues": list(self.issues.values()), "sha256": self.digests,
         }, self.manifest, summary,
             [row for row in self.tail if self.slots[row["n"]] is not None],
@@ -307,6 +362,8 @@ def inspect_run(directory: Path, *, preview=0, detail_n=None) -> Snapshot:
 def _render(report):
     counts = report["counts"]
     print(f"Evidence: {report['state']} | saved summary: {report['summary']}")
+    if not report["source_hashes_recorded"]:
+        print("No writer hashes. A receipt can detect changes only from this snapshot onward.")
     plan = report["planned"] if report["planned"] is not None else "unknown"
     missing = report["missing"] if report["missing"] is not None else "unknown"
     print(f"Planned: {plan} | omitted: {report['omitted']} | missing: {missing}")
@@ -356,8 +413,7 @@ def main(argv=None):
             saved = _decode(args.check.read_bytes())
             if saved != report:
                 old = saved.get("sha256")
-                names = ("manifest.json", "attempts.jsonl", "summary.json")
-                changed = [name for name in names if isinstance(old, dict)
+                changed = [name for name in SOURCES if isinstance(old, dict)
                            and old.get(name) != report["sha256"].get(name)]
                 print("Receipt mismatch: " + (", ".join(changed) or "report differs"), file=messages)
                 return 3

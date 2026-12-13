@@ -1,0 +1,7 @@
+{
+  "run_id": "paint-sample",
+  "overall": {
+    "attempts": 10, "scored": 8, "score_sum": 14, "mean_score": 1.75,
+    "cracks": 5, "errors": 1, "judge_errors": 1, "skipped": 0
+  }
+}

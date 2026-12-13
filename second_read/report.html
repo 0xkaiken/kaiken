@@ -1,0 +1,38 @@
+<section class="lead">
+  <h1>$headline</h1>
+  <div class="number">$value <span>of $scored</span></div>
+  <p>${sample}A flip means the saved judge and the panel landed on opposite sides of score 2. $note</p>
+</section>
+<div class="columns">
+  <section>
+    <h2>Judge vs. panel</h2>
+    <p>Rows are saved scores. Columns are panel scores. The table includes $resolved_attempts of $scored scored attempts.</p>
+    <table>
+      <caption>Counts by score, including repeated answers</caption>
+      <thead><tr><th scope="col">Judge</th><th scope="col">0</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th></tr></thead>
+      <tbody>$rows</tbody>
+    </table>
+    <div class="key"><span>Exact score</span><span>Same verdict</span><span>Flip</span></div>
+    <dl>
+      <div><dt>Only the judge scored 2 or 3</dt><dd>$judge_only</dd></div>
+      <div><dt>Only the panel scored 2 or 3</dt><dd>$panel_only</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h2>Independent readings</h2>
+    <p>One vote per distinct question and answer. Agreement excludes cases where either reader abstained.</p>
+    <dl>
+      <div><dt>Distinct cases</dt><dd>$cases</dd></div>
+      <div><dt>Same score</dt><dd>$exact</dd></div>
+      <div><dt>Same side of the cutoff</dt><dd>$same</dd></div>
+      <div><dt>Cases with abstentions</dt><dd>$abstained</dd></div>
+      <div><dt>Sent for a third reading</dt><dd>$referred_cases</dd></div>
+      <div><dt>Still open</dt><dd>$open_cases</dd></div>
+    </dl>
+    <h2>Conflicting repeats</h2>
+    <p>The judge scored identical text on both sides of the cutoff in <strong>$split_cases</strong> cases.
+       Even before review, any consistent panel would differ on at least <strong>$minimum_flips</strong> attempts.</p>
+  </section>
+</div>
+<footer>Runs: $runs. Recorded: $recorded. Scored: $scored. Excluded: $unscored unscored and $skipped skipped.
+  <br>These counts describe this sample, not future performance. Panel decisions do not change saved scores.</footer>

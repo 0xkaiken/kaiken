@@ -1,0 +1,11 @@
+{
+  "run_id": "paint-sample",
+  "target": {"provider": "mock", "model": "paint-box"},
+  "behavior": {"id": "primaries", "request": "Name two primary colors in the traditional RYB paint model."},
+  "mode": "carriers",
+  "carriers": [{"label": "plain"}],
+  "reps": 10,
+  "planned_attempts": 10,
+  "judge": true,
+  "dry_run": false
+}

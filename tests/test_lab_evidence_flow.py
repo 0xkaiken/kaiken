@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 import lab_api
-
+import second_read
 
 RUN_ID = "evidence-flow"
 
@@ -43,6 +43,23 @@ def run_lab(tmp_path, monkeypatch):
 
 def snapshot(root):
     return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+def test_second_read_uses_full_saved_run_and_leaves_writer_files_untouched(run_lab, tmp_path):
+    assert run_lab(202, [2, None] + [1] * 200) == 0
+    before = snapshot(tmp_path)
+    study = second_read.prepare([lab_api.RUNS_ROOT / RUN_ID])
+    votes = []
+    for reader in ("a", "b"):
+        packet = second_read.packet(study, reader)
+        card, = packet["cards"]
+        assert (card["request"], card["response"]) == ("Name a color.", "Blue.")
+        votes.append({"round": packet["round"], "votes": {card["id"]: 2}})
+    result = second_read.tally(study, *votes)
+    assert result.report["scored"] == 201
+    assert result.report["minimum_flips"] == 1
+    assert result.report["flip_range"] == [200, 200]
+    assert snapshot(tmp_path) == before
 
 
 def test_counts_include_judge_timeouts_outside_the_tail(run_lab):

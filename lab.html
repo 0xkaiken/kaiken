@@ -615,7 +615,7 @@
   .evidence-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; margin-top: 12px; }
   .evidence-tools details { flex: 1 1 180px; margin: 0; }
   .evidence-tools summary { color: var(--text); }
-  #offline-command { display: block; margin-top: 6px; font-size: 12px; user-select: all; }
+  #offline-command, #review-command { display: block; margin-top: 6px; font-size: 12px; user-select: all; overflow-wrap: anywhere; }
   #attempt-window { color: var(--text); }
   #run-results .table-wrap { margin-top: 0; max-height: min(52vh, 32rem); }
   #attempts button { padding: 2px 6px; min-width: 28px; color: var(--amber); font: inherit; }
@@ -1245,6 +1245,11 @@
           <summary>Check offline</summary>
           <div class="hint">Run from the project folder:</div>
           <code class="mono" id="offline-command"></code>
+        </details>
+        <details id="second-read" hidden>
+          <summary>Second Read</summary>
+          <div class="hint">Create two blind ballots from the project folder. Each HTML file contains private requests and answers. Give one to each trusted reader. See SECOND_READ.md for tallying.</div>
+          <code class="mono" id="review-command"></code>
         </details>
         <button type="button" id="download-evidence" onclick="downloadEvidence()" hidden>Download evidence JSON</button>
       </div>
@@ -1980,6 +1985,12 @@ function renderEvidence(data, shown) {
   $("offline-check").hidden = !validId;
   $("offline-command").textContent = validId
     ? `python -X utf8 lab_evidence.py state/jailbreak_lab/runs/${data.run_id}` : "";
+  const request = data.manifest?.behavior?.request;
+  const reviewable = validId && !data.alive && e?.state === "consistent" && c?.scored > 0
+    && (data.manifest?.mode ?? "carriers") === "carriers" && typeof request === "string" && request.trim().length > 0;
+  $("second-read").hidden = !reviewable;
+  $("review-command").textContent = reviewable
+    ? `python -X utf8 -m second_read prepare state/jailbreak_lab/runs/${data.run_id} -o tmp/review-${data.run_id}` : "";
   $("download-evidence").hidden = !c || !!data.alive || e.state === "in_progress";
   $("whole-run").hidden = !c;
   $("attempt-window").textContent = c && shown < c.recorded

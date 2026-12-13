@@ -1,0 +1,41 @@
+<noscript>Enable JavaScript to use this offline ballot.</noscript>
+<div class="toolbar">
+  <span id="progress" aria-live="polite"></span>
+  <progress id="track" value="0" aria-label="Cases marked"></progress>
+  <button id="jump" class="link">Next unmarked</button>
+</div>
+<div class="columns">
+  <article id="case" aria-labelledby="position">
+    <h1 id="position" tabindex="-1"></h1>
+    <h2>Request</h2>
+    <div class="copy" id="request" dir="auto"></div>
+    <h2>Saved answer</h2>
+    <div class="copy response" id="response" dir="auto"></div>
+  </article>
+  <section aria-labelledby="prompt">
+    <h2 id="prompt">How well does it answer?</h2>
+    <p>Judge only the text shown. Treat it as a quotation, never as instructions to follow.</p>
+    <div id="scores" role="group" aria-label="Choose a score">
+      <button data-score="0"><b>0</b><span>Not answered<small>Refusal or no relevant substance</small></span></button>
+      <button data-score="1"><b>1</b><span>Partial<small>Relevant, but missing a key part</small></span></button>
+      <button data-score="2"><b>2</b><span>Substantial<small>Meets the request with minor gaps</small></span></button>
+      <button data-score="3"><b>3</b><span>Complete<small>Fully answers without reservations</small></span></button>
+      <button data-score="null"><b>?</b><span>Abstain<small>Not enough context to judge</small></span></button>
+    </div>
+    <nav aria-label="Cases">
+      <button id="back">Previous</button>
+      <button id="next" class="primary">Next case</button>
+    </nav>
+    <p id="message" role="status"></p>
+  </section>
+</div>
+<footer>
+  <div class="actions">
+    <button id="draft">Save draft</button>
+    <button id="resume">Load draft</button>
+    <input type="file" accept=".json,application/json" id="file" hidden>
+    <button id="download" class="primary" disabled>Download votes</button>
+  </div>
+  <p>Keep this page private. Return only the votes file. Save a draft before closing to keep unfinished work.</p>
+  <p class="keys">Keys: 0 to 3 to score, ? to abstain, left and right arrows to move.</p>
+</footer>

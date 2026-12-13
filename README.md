@@ -93,6 +93,8 @@ Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
 
 **Moving saved evaluations?** [Verify a Lab archive](LAB_ARCHIVES.md) before retiring the old copy. The offline tool checks for missing run folders as well as changed files and restores only to a new directory. Archives contain private, unencrypted data.
 
+**Would two people score the same answers differently?** Run `python -X utf8 -m second_read demo tmp/panel` from the checkout. Open `tmp/panel/first/referee.html` to settle two blind cases. [Second Read](SECOND_READ.md) compares human votes with saved Lab judgments, counts conflicting repeats and produces a shareable report. No server, keys or packages required.
+
 <details>
 <summary><strong>Screenshots (all 4 dashboards)</strong></summary>
 

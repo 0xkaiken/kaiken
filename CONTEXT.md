@@ -21,3 +21,15 @@ analysis. Unlike a receipt, an archive includes the observations themselves.
 **Verified copy**: A collection with the same run folders and evidence bytes
 as the original inventory. A verified copy can contain incomplete or
 conflicting runs.
+
+## Second Read
+
+**Review case**: One distinct pair of original request and saved response.
+Repeated scored attempts share a case, even across runs.
+
+**Panel score**: The score both readers independently chose for a case, or
+the referee's score if either reader abstained or they disagreed. It never
+replaces a saved judgment.
+
+**Verdict flip**: A scored attempt where the panel and the saved judge fall
+on opposite sides of Lab's score-2 cutoff.

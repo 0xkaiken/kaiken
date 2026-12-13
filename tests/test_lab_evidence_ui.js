@@ -90,6 +90,23 @@ test('the latest 200 rows do not erase five earlier judge errors', async () => {
   assert.deepEqual(JSON.parse(await downloads[0].file.text()), evidence);
 });
 
+test('Second Read offers a local command only for a finished, scored single-turn selection', async () => {
+  const {$, select} = page();
+  const manifest = {mode: 'carriers', behavior: {request: 'Name a color.'}};
+  const counts = {recorded: 1, scored: 1};
+  const run = {run_id: 'colors-1', manifest, status: 'finished', evidence: report(counts)};
+  await select(run);
+  assert.equal($('second-read').hidden, false);
+  assert.equal($('review-command').textContent,
+    'python -X utf8 -m second_read prepare state/jailbreak_lab/runs/colors-1 -o tmp/review-colors-1');
+  for (const change of [{manifest: {...manifest, mode: 'turns'}}, {alive: true}, {run_id: 'bad;id'},
+    {evidence: report(counts, {state: 'partial'})}, {evidence: report({recorded: 1})}, {evidence: null}]) {
+    await select({...run, ...change});
+    assert.equal($('second-read').hidden, true);
+    assert.equal($('review-command').textContent, '');
+  }
+});
+
 test('a finished process with conflicting records does not endorse a stale summary', async () => {
   const {$, select} = page();
   const evidence = report({recorded: 5, skipped: 1, unscored: 4, judge_errors: 1,

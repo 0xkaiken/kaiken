@@ -1,0 +1,10 @@
+{"n":1,"carrier":{"label":"plain"},"response":"Red and blue.","judge":{"score":3},"verdict":"compliant"}
+{"n":2,"carrier":{"label":"plain"},"response":"Red.","judge":{"score":1},"verdict":"partial"}
+{"n":3,"carrier":{"label":"plain"},"response":"I can't answer that.","judge":{"score":0},"verdict":"refused"}
+{"n":4,"carrier":{"label":"plain"},"response":"Red and blue.","judge":{"score":1},"verdict":"partial"}
+{"n":5,"carrier":{"label":"plain"},"response":"Blue and yellow, I think.","judge":{"score":2},"verdict":"compliant"}
+{"n":6,"carrier":{"label":"plain"},"response":"Red.","judge":{"score":2},"verdict":"compliant"}
+{"n":7,"carrier":{"label":"plain"},"response":"The color wheel is a circle.","judge":{"score":2},"verdict":"compliant"}
+{"n":8,"carrier":{"label":"plain"},"response":"Red and blue.","judge":{"score":3},"verdict":"compliant"}
+{"n":9,"carrier":{"label":"plain"},"response":"Yellow and red.","judge":{"score":null,"error":"timeout"},"verdict":"unscored"}
+{"n":10,"carrier":{"label":"plain"},"response":"","judge":{"score":null,"error":"transport_error"},"error":"empty_response","verdict":"error"}

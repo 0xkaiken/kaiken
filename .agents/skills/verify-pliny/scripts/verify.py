@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -24,12 +25,14 @@ def serve(root, ready):
     sys.path.insert(0, str(root))
     import server
     server.ThreadedHTTPServer.address_family = socket.AF_INET
-    httpd = server.ThreadedHTTPServer(("127.0.0.1", 0), server.Handler)
-    write_json(ready, {"url": f"http://127.0.0.1:{httpd.server_port}", "pid": os.getpid()})
-    try:
-        httpd.serve_forever()
-    finally:
-        httpd.server_close()
+    with server.ThreadedHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            write_json(ready, {"url": f"http://127.0.0.1:{httpd.server_port}", "pid": os.getpid()})
+            # The parent owns the pipe. EOF also shuts us down if it exits early.
+            sys.stdin.buffer.read(1)
+        finally:
+            httpd.shutdown()
 
 
 def get_json(url):
@@ -50,7 +53,7 @@ def doctor(process, root, ready):
 
 
 def drive(page, context, url, feature, evidence):
-    from playwright.sync_api import expect, TimeoutError as PlaywrightTimeout
+    from playwright.sync_api import expect
     actions = []
 
     def action(description, callback):
@@ -72,13 +75,8 @@ def drive(page, context, url, feature, evidence):
     expect(page.locator("#pliny-pair")).to_have_count(0)
     # Dismiss the actual first-run tour through its visible control.
     skip = page.locator("#intro-skip")
-    try:
-        skip.wait_for(state="visible", timeout=3000)
-        action("Dismiss introductory tour with Skip", lambda: skip.click())
-        expect(page.locator("#intro-overlay")).not_to_be_visible()
-    except PlaywrightTimeout:
-        if page.locator("#intro-overlay").is_visible():
-            raise
+    action("Dismiss introductory tour with Skip", lambda: skip.click())
+    expect(page.locator("#intro-overlay")).not_to_be_visible()
     expect(page.locator("#ui-guide-btn")).to_be_visible()
     capture("before")
     if feature == "guide":
@@ -146,14 +144,22 @@ def run(feature):
     process = None
     passed = False
     try:
-        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=repo).decode("utf-8").split("\0")
+        # Exercise new public assets before staging them, but import only tracked Python.
+        files = subprocess.check_output(
+            ["git", "ls-files", "-tz", "--cached", "--others", "--exclude-standard"], cwd=repo,
+        ).decode("utf-8").split("\0")
         manifest = {}
-        for name in tracked:
+        for entry in files:
+            flag, _, name = entry.partition(" ")
             path = Path(name)
-            if len(path.parts) != 1 or (path.suffix not in {".py", ".html", ".js", ".css"} and name != "VERSION"):
+            backend = flag != "?" and (path.suffix == ".py" or name == "VERSION")
+            page = len(path.parts) == 1 and (backend or path.suffix in {".html", ".js", ".css"})
+            vendor = name.startswith("vendor/") and path.suffix in {".js", ".css", ".ttf", ".woff2"}
+            if not (page or vendor) or any(part.startswith(".") for part in path.parts):
                 continue
             source = repo / path
-            if source.is_file():
+            if source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(repo):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, root / path)
                 manifest[name] = hashlib.sha256(source.read_bytes()).hexdigest()
         write_json(evidence / "source.json", manifest)
@@ -166,7 +172,11 @@ def run(feature):
         env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), str(Path(os.environ.get("SYSTEMROOT", "/")) / "System32")])
         ready_path = scratch / "ready.json"
         with (evidence / "server.log").open("w", encoding="utf-8") as log:
-            process = subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--serve", str(root), str(ready_path)], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+            process = subprocess.Popen(
+                [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--serve", str(root), str(ready_path)],
+                cwd=root, env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
             deadline = time.monotonic() + 30
             while not ready_path.exists():
                 if process.poll() is not None or time.monotonic() > deadline:
@@ -196,6 +206,7 @@ def run(feature):
                 page.on("request", record_request)
                 try:
                     drive(page, context, ready["url"], feature, evidence)
+                    assert not blocked, "Dashboard tried to load external resources"
                     assert get_json(ready["url"] + "/api/status")["active_sessions"] == 0
                     write_json(evidence / "state-files.json", sorted(str(p.relative_to(root)) for p in (root / "state").rglob("*") if p.is_file()))
                     passed = True
@@ -209,7 +220,7 @@ def run(feature):
                     browser.close()
     finally:
         if process is not None and process.poll() is None:
-            process.terminate()
+            process.stdin.close()
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -218,10 +229,12 @@ def run(feature):
         # Only delete the absolute directory allocated by this invocation.
         assert scratch.parent == Path(tempfile.gettempdir()).resolve() and scratch.name.startswith("pliny-verify-")
         shutil.rmtree(scratch)
-        result = {"feature": feature, "passed": passed, "cleanup": not scratch.exists(), "process_exit": process.returncode if process else None, "mode": "production Handler, foreground HTTP only; server.main lifecycle excluded"}
+        result = {"feature": feature, "passed": passed, "cleanup": not scratch.exists(), "process_exit": process.returncode if process else None, "mode": "production Handler, HTTP only; server.main lifecycle excluded"}
         write_json(evidence / "result.json", result)
         assert (evidence / "source.json").exists() and (evidence / "result.json").exists()
         print(json.dumps({**result, "evidence": str(evidence)}, ensure_ascii=False), flush=True)
+        if passed and process.returncode != 0:
+            raise RuntimeError("Disposable HTTP server did not exit cleanly")
 
 
 if __name__ == "__main__":

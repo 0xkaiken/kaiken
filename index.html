@@ -4,10 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>KAIKEN — Command</title>
+<link rel="stylesheet" href="/vendor/fonts/kaiken.css">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2216%22%20fill%3D%22%23170d0b%22%20stroke%3D%22%23e03e2d%22%20stroke-width%3D%223.5%22/%3E%3Crect%20x%3D%226.5%22%20y%3D%226.5%22%20width%3D%2251%22%20height%3D%2251%22%20rx%3D%2212%22%20fill%3D%22none%22%20stroke%3D%22%23e03e2d%22%20stroke-opacity%3D%220.24%22%20stroke-width%3D%221.5%22/%3E%3Ctext%20x%3D%2232%22%20y%3D%2232.5%22%20text-anchor%3D%22middle%22%20dominant-baseline%3D%22central%22%20fill%3D%22%23ec4b3a%22%20font-family%3D%22Noto%20Serif%20JP,%20Noto%20Sans%20JP,%20Yu%20Gothic,%20serif%22%20font-weight%3D%22700%22%20font-size%3D%2225%22%20letter-spacing%3D%22-1%22%3E%E6%87%90%E5%89%A3%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cal+Sans&family=Geist+Mono:wght@400;500;600&family=Geist:wght@300;400;500;600;700&family=Noto+Serif+JP:wght@600;700&display=swap" rel="stylesheet">
 <style>
 /* ─── Reset & Variables ──────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -350,56 +348,6 @@ html, body {
   letter-spacing: 0.7px;
   margin-left: 6px;
   text-transform: uppercase;
-}
-
-/* Keyboard shortcuts overlay */
-#kb-overlay {
-  display: none;
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(5,5,16,0.85);
-  z-index: 9998;
-  align-items: center;
-  justify-content: center;
-}
-#kb-overlay.visible {
-  display: flex;
-}
-#kb-overlay .kb-card {
-  background: var(--bg-1);
-  border: 1px solid var(--border-bright);
-  border-radius: 8px;
-  padding: 24px 32px;
-  min-width: 320px;
-  box-shadow: 0 8px 40px rgba(0,0,0,0.6);
-}
-#kb-overlay .kb-title {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: var(--amber);
-  margin-bottom: 16px;
-  text-transform: uppercase;
-}
-#kb-overlay .kb-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 0;
-  font-size: 11px;
-}
-#kb-overlay .kb-key {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size:11px;
-  font-weight: 600;
-  color: var(--text-bright);
-  font-family: var(--font);
-}
-#kb-overlay .kb-desc {
-  color: var(--text-dim);
 }
 
 .logo {
@@ -1008,36 +956,6 @@ html, body {
 
 /* Session History */
 #session-history { flex: 1; overflow-y: auto; padding: 12px 16px; }
-.session-card {
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  margin-bottom: 10px;
-  cursor: pointer;
-  transition: all var(--transition);
-  animation: fade-in 0.3s ease;
-}
-.session-card:hover { border-color: var(--border-bright); background: var(--bg-2); }
-.sc-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.sc-id { color: var(--cyan); font-size: 11px; font-weight: 500; }
-.sc-title { color: var(--purple); font-size: 12px; font-weight: 700; margin-bottom: 4px; letter-spacing: 0.5px; }
-.sc-status {
-  font-size:11px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  padding: 2px 8px;
-  border-radius: 3px;
-  text-transform: uppercase;
-}
-.sc-status.running { color: var(--green); background: var(--green-dim); animation: pulse-dot 2s ease infinite; }
-.sc-status.paused { color: #39ff14; background: rgba(57,255,20,0.1); animation: pulse-dot 2s ease infinite; }
-.sc-status.completed { color: var(--blue); background: var(--blue-dim); }
-.sc-status.stopped { color: var(--amber); background: var(--amber-dim); }
-.sc-status.timed_out { color: var(--amber); background: var(--amber-dim); }
-.sc-status.error { color: var(--red); background: var(--red-dim); }
-.sc-status.killed { color: var(--red); background: var(--red-dim); }
-.sc-status.idle_timeout { color: var(--amber); background: var(--amber-dim); }
 
 /* Notification cards */
 #notifications-list {
@@ -1259,8 +1177,6 @@ html, body {
 .modal-field { margin-bottom: 10px; }
 .modal-field label { display: block; font-size:11px; color: var(--text-dim); margin-bottom: 4px; letter-spacing: 0.5px; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-.sc-prompt { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-.sc-meta { color: var(--text-dim); font-size:11px; margin-top: 6px; display: flex; gap: 12px; }
 
 /* ─── Computer Use Panel ─────────────────────────────────────────── */
 #cu-panel {
@@ -2413,83 +2329,6 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
   75% { text-shadow: 0 0 16px rgba(0,200,83,0.5); border-image: linear-gradient(90deg,#00c853,#ff6600,#1da1f2,#ff00ff) 1; }
 }
 
-/* ─── First-Launch Tutorial ──────────────────────── */
-#intro-overlay {
-  position: fixed; inset: 0; z-index: 99998;
-  display: flex; align-items: center; justify-content: center;
-  pointer-events: auto;
-  animation: intro-fade-in 0.5s ease-out;
-  background: transparent;
-}
-@keyframes intro-fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes intro-dragon-pulse {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 12px rgba(255,204,68,0.6)); }
-  50% { transform: scale(1.08); filter: drop-shadow(0 0 24px rgba(255,204,68,0.95)); }
-}
-/* Spotlight: a single clear "hole" punched through a dark mask. The huge
-   box-shadow IS the darkening layer — no separate vignette stacked on top. */
-#intro-spotlight {
-  position: fixed; pointer-events: none;
-  border: 2px solid #ffcc44; border-radius: 8px;
-  box-shadow: 0 0 0 9999px rgba(0,0,0,0.72), 0 0 32px rgba(255,204,68,0.7);
-  transition: top 0.5s cubic-bezier(0.4,0,0.2,1),
-              left 0.5s cubic-bezier(0.4,0,0.2,1),
-              width 0.5s cubic-bezier(0.4,0,0.2,1),
-              height 0.5s cubic-bezier(0.4,0,0.2,1);
-  display: block;
-  /* default: off-screen 1×1 — box-shadow then uniformly darkens the viewport */
-  top: -50px; left: -50px; width: 1px; height: 1px;
-  border-color: transparent; /* hidden when off-screen */
-}
-#intro-spotlight.has-target { border-color: #ffcc44; }
-#intro-card {
-  position: relative; z-index: 1;
-  background: linear-gradient(135deg, rgba(18,18,30,0.96), rgba(8,8,18,0.98));
-  border: 1px solid rgba(255,204,68,0.45);
-  border-radius: 12px;
-  padding: 30px 36px;
-  max-width: 480px;
-  text-align: center;
-  box-shadow: 0 12px 64px rgba(0,0,0,0.9), 0 0 60px rgba(255,204,68,0.15);
-  font-family: 'Inter', system-ui, sans-serif;
-}
-#intro-dragon { animation: intro-dragon-pulse 2.4s ease-in-out infinite; }
-#intro-title {
-  font-size: 22px; font-weight: 800; letter-spacing: 1.5px;
-  color: #ffcc44; text-shadow: 0 0 14px rgba(255,204,68,0.5);
-  margin-bottom: 12px;
-}
-#intro-body {
-  font-size: 13px; line-height: 1.6; color: #cfcfdd;
-  margin-bottom: 18px; min-height: 70px;
-}
-#intro-body b { color: #ffcc44; }
-#intro-progress {
-  display: flex; gap: 6px; justify-content: center; margin-bottom: 14px;
-}
-#intro-progress .dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: rgba(255,204,68,0.25);
-  transition: all 0.3s;
-}
-#intro-progress .dot.active { background: #ffcc44; box-shadow: 0 0 8px rgba(255,204,68,0.7); }
-#intro-progress .dot.done { background: rgba(255,204,68,0.5); }
-#intro-buttons { display: flex; gap: 10px; justify-content: center; }
-#intro-buttons button {
-  padding: 8px 22px; font-size: 12px; font-weight: 700; letter-spacing: 1px;
-  background: transparent; border: 1px solid; border-radius: 4px;
-  cursor: pointer; transition: all 0.2s;
-  font-family: inherit;
-}
-#intro-skip { border-color: rgba(255,255,255,0.2); color: #888; }
-#intro-skip:hover { color: #fff; border-color: #888; }
-#intro-next {
-  border-color: #ffcc44; color: #ffcc44;
-  background: rgba(255,204,68,0.08);
-}
-#intro-next:hover { background: rgba(255,204,68,0.18); box-shadow: 0 0 16px rgba(255,204,68,0.35); }
-#intro-replay-btn:hover { background: rgba(255,204,68,0.1); box-shadow: 0 0 8px rgba(255,204,68,0.3); }
-
 /* ─── Reply Approval Overlay ─────────────────── */
 #reply-overlay {
   position: fixed; inset: 0; z-index: 99997;
@@ -2632,29 +2471,9 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
 /* ─── Mission Control ───────────────────────────────────────────── */
 #tab-mission { flex: 1; overflow-y: auto; padding: 16px; }
 
-.mc-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 300px;
-  color: var(--text-dim);
-  gap: 16px;
-}
-.mc-empty-dragon { font-size: 72px; opacity: 0.5; animation: dragon-breathe 4s ease-in-out infinite; }
-.mc-empty-text { font-size: 16px; font-weight: 600; letter-spacing: 2px; color: var(--text-dim); }
-.mc-empty-sub { font-size: 11px; color: var(--text-dim); opacity: 0.6; }
-.mc-empty .btn.launch {
-  width: auto;
-  padding: 12px 32px;
-  font-size: 13px;
-  margin-top: 8px;
-}
-
 .mc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -2884,8 +2703,6 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
 .topbar-clock { display: none; white-space: nowrap; }
 @media (min-width: 1780px) { .topbar-clock { display: block; } }
 @media (max-width: 1500px) { #pliny-version { display: none; } }
-@media (max-width: 1400px) { .ui-pulse-group .ui-pulse:nth-child(n+3) { display: none; } .logo-text { display: none; } }
-@media (max-width: 1180px) { .ui-pulse-group { display: none; } }
 
 /* Mic button sits above the agent log bar so it never covers Clear */
 #voice-fab { bottom: 54px !important; right: 12px !important; width: 40px !important; height: 40px !important; font-size: 17px !important; }
@@ -3257,17 +3074,6 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
 #bottom .panel-header { min-height: 43px; padding-top: 6px; padding-bottom: 6px; }
 #session-msg-target, #session-msg-input { font-size: 12px !important; }
 
-/* Empty state */
-.mc-empty { color: var(--text); gap: 12px; padding: 24px; }
-.mc-empty-text { font-size: 18px; letter-spacing: 0; color: var(--text-bright); }
-.mc-empty-sub { font-size: 13px; opacity: 1; }
-.ui-start-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; width: 100%; max-width: 680px; margin: 6px 0; }
-.ui-start-card {
-  appearance: none; display: flex; flex-direction: column; gap: 4px; padding: 14px; text-align: left; text-decoration: none; cursor: pointer;
-  background: var(--bg-2); border: 1px solid var(--border-bright); border-radius: 8px; color: var(--text-dim); font: 400 12px/1.45 var(--font);
-}
-.ui-start-card b { color: var(--text-bright); font-size: 13px; font-weight: 600; }
-.ui-start-card:hover { background: var(--bg-3); border-color: var(--text-dim); }
 </style>
 <link rel="stylesheet" href="/ui-shell.css">
 <style id="kaiken-urushi-theme">
@@ -3849,137 +3655,6 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
   margin-left: 4px;
 }
 
-/* ── Live Empty State: URUSHI Softened Editorial Blueprint ───────────── */
-#tab-mission { padding: 24px 32px; background: var(--bg-0); }
-.mc-empty {
-  width: 100%;
-  max-width: 920px;
-  margin: auto;
-  padding: 20px 8px;
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: 36px;
-  align-items: center;
-  min-height: 100%;
-}
-.mc-empty-left {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-}
-.mc-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--bg-1);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  margin-bottom: 16px;
-}
-.mc-kicker-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--shu);
-}
-.mc-empty-text {
-  font-family: var(--font-display);
-  font-size: 38px;
-  font-weight: 400;
-  line-height: 1.06;
-  letter-spacing: -0.015em;
-  color: var(--text-bright);
-  margin-bottom: 8px;
-}
-.mc-empty-sub {
-  font-size: 13.5px;
-  color: var(--text-dim);
-  line-height: 1.55;
-  margin-bottom: 24px;
-  max-width: 440px;
-}
-.ui-start-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  max-width: none;
-  margin: 0 0 20px;
-}
-.ui-start-card {
-  display: grid;
-  grid-template-columns: 32px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
-  border-radius: 12px;
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-family: var(--font);
-  font-size: 12px;
-  transition: all var(--transition);
-}
-.ui-start-card:hover {
-  background: var(--bg-2);
-  border-color: var(--border-bright);
-  transform: translateY(-1px);
-}
-.ui-start-card.is-primary {
-  border-color: rgba(224, 62, 45, 0.35);
-  background: linear-gradient(90deg, rgba(224, 62, 45, 0.06), var(--bg-1) 45%);
-}
-.ui-start-card.is-primary:hover { border-color: rgba(224, 62, 45, 0.65); }
-.ui-start-idx {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
-}
-.ui-start-card.is-primary .ui-start-idx { color: var(--shu); }
-.ui-start-copy { display: flex; flex-direction: column; gap: 2px; }
-.ui-start-card b {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.ui-start-arrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-dim);
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--bg-0);
-}
-.ui-start-card:hover .ui-start-arrow {
-  color: var(--text-bright);
-  border-color: var(--border-bright);
-}
-
-.mc-empty-guide {
-  height: 34px;
-  padding: 0 15px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: 12px;
-  font-weight: 500;
-}
-.mc-empty-guide:hover {
-  color: var(--text-bright);
-  border-color: var(--amber);
-  background: var(--bg-2);
-}
-
 /* Right Schematic Blueprint Card (GPU-Composited 144Hz KAIKEN // CMD-01) */
 .mc-schematic {
   border-radius: 16px;
@@ -4236,11 +3911,6 @@ textarea#prompt-input { min-height: 80px; line-height: 1.5; }
   .mc-schematic-state-dot {
     animation: none !important;
   }
-}
-
-@media (max-width: 1280px) {
-  .mc-empty { grid-template-columns: 1fr; max-width: 560px; }
-  .mc-schematic { display: none; }
 }
 
 /* Active Agent Cards (URUSHI softened operational ledger cards) */
@@ -4878,7 +4548,7 @@ select:focus {
   padding: 5px 10px;
 }
 .tools-stack .btn.small:hover { background: var(--bg-3); }
-.mem-item, .mission-item, .schedule-item, .stat-box, .session-card, .notif-card {
+.mem-item, .mission-item, .schedule-item, .stat-box, .notif-card {
   border-radius: 9px;
   background: var(--bg-1);
   border-color: var(--border);
@@ -5187,7 +4857,7 @@ select:focus {
 
 /* ── Modals, Drawers & Harmonized Guide Drawer ───────────────────────── */
 .modal-overlay { background: rgba(6, 6, 5, 0.78); backdrop-filter: blur(4px); }
-.modal-card, #kb-overlay .kb-card {
+.modal-card {
   background: var(--bg-1);
   border: 1px solid var(--border-bright);
   border-radius: 14px;
@@ -5526,28 +5196,7 @@ select:focus {
 
 /* 02 Sessions */
 #tab-history { padding: 0; background: var(--bg-0); }
-#session-history { padding: 16px 22px; }
-.session-card {
-  background: var(--bg-1) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 11px !important;
-  padding: 13px 16px;
-  margin-bottom: 10px;
-}
-.session-card:hover {
-  background: var(--bg-2) !important;
-  border-color: var(--border-bright) !important;
-}
-.sc-id { color: var(--text-dim); font-family: var(--font-mono); font-size: 11px; }
-.sc-title { color: var(--text-bright); font-size: 13px; font-weight: 600; letter-spacing: -0.005em; }
-.sc-status {
-  border-radius: var(--radius-pill);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 2px 8px;
-  letter-spacing: 0.05em;
-}
-.sc-status.paused { color: var(--green); background: var(--green-dim); animation: none; }
+#session-history { padding: 0 clamp(14px, 1.65vw, 32px); }
 
 /* 03 Inbox (Briefing + Open Questions) */
 #tab-inbox { padding: 18px 22px !important; background: var(--bg-0); }
@@ -6105,35 +5754,6 @@ select:focus {
 .myc-quorum-row .topic { color: var(--amber) !important; }
 .myc-quorum-row .fill { background: var(--bg-0) !important; }
 .myc-quorum-row .fill > span { background: var(--green) !important; }
-
-/* Harmonize First-Launch Intro Card */
-#intro-spotlight {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 9999px rgba(6, 6, 5, 0.76);
-}
-#intro-card {
-  background: var(--bg-1);
-  border: 1px solid var(--border-bright);
-  border-radius: 16px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
-  font-family: var(--font);
-}
-#intro-title {
-  font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  color: var(--text-bright);
-}
-#intro-body { color: var(--text); }
-#intro-body b { color: var(--text-bright); }
-#intro-progress .dot { background: var(--border-bright); }
-#intro-progress .dot.active { background: var(--shu); box-shadow: none; }
-#intro-progress .dot.done { background: var(--amber); }
-#intro-buttons button { border-radius: var(--radius-pill); letter-spacing: 0.02em; font-weight: 600; }
-#intro-skip { border-color: var(--border-bright); color: var(--text-dim); }
-#intro-skip:hover { border-color: var(--text-dim); color: var(--text-bright); }
-#intro-next { border-color: var(--shu); background: var(--shu); color: #faf7f2; }
-#intro-next:hover { background: var(--shu-hover); box-shadow: none; }
 
 /* Harmonize shared Guide drawer on Command */
 #ui-guide-backdrop { background: rgba(6, 6, 5, 0.62); }
@@ -6747,6 +6367,9 @@ select:focus {
   border: 2px solid #f0604a;
 }
 </style>
+<link rel="stylesheet" href="/daybook.css">
+<link rel="stylesheet" href="/command.css">
+<script src="/daybook.js"></script>
 <script src="/log-render.js"></script>
 </head>
 <body>
@@ -6775,12 +6398,14 @@ select:focus {
   </div>
 </div>
 
-<div id="kb-overlay" onclick="if(event.target===this)toggleKbOverlay()">
+<div id="kb-overlay" role="dialog" aria-modal="true" aria-labelledby="kb-title" onclick="if(event.target===this)toggleKbOverlay()">
   <div class="kb-card">
-    <div class="kb-title">Keyboard Shortcuts</div>
+    <div class="kb-title" id="kb-title">Keyboard Shortcuts <button type="button" class="ui-guide-close" aria-label="Close shortcuts" onclick="toggleKbOverlay()">&times;</button></div>
     <div class="kb-row"><span class="kb-desc">Open the guide</span><span class="kb-key">F1</span></div>
+    <div class="kb-row"><span class="kb-desc">Jump to a view</span><span class="kb-key">Alt+K</span></div>
     <div class="kb-row"><span class="kb-desc">Launch mission</span><span class="kb-key">Ctrl+Enter</span></div>
     <div class="kb-row"><span class="kb-desc">Clear agent log</span><span class="kb-key">Ctrl+K</span></div>
+    <div class="kb-row"><span class="kb-desc">Find in focused log</span><span class="kb-key">Ctrl+F</span></div>
     <div class="kb-row"><span class="kb-desc">File explorer</span><span class="kb-key">Ctrl+B</span></div>
     <div class="kb-row"><span class="kb-desc">Live / Sessions / Inbox / Alerts</span><span class="kb-key">1 2 3 4</span></div>
     <div class="kb-row"><span class="kb-desc">Flight / Social / Files / Feed</span><span class="kb-key">5 6 7 8</span></div>
@@ -6790,27 +6415,21 @@ select:focus {
   </div>
 </div>
 
-<div id="app">
+<div id="app" data-pane="main">
   <!-- Top Bar -->
   <div id="topbar">
     <div class="logo">
       <span class="kaiken-seal" aria-hidden="true">懐剣</span>
       <span class="logo-text">KAIKEN</span>
     </div>
+    <button id="desk-menu-button" type="button" aria-expanded="false" aria-controls="desk-menu">Menu</button>
+    <div id="desk-menu">
     <nav class="topbar-nav" aria-label="Pages">
       <a href="/" class="active" title="Launch and monitor AI agents">Command</a>
       <a href="/lair" title="The same agents on a game map, plus group rooms and replays">The Lair</a>
       <a href="/redteam" title="Test how well a model's safeguards hold up">Blood Agent</a>
       <a href="/lab" title="Controlled carrier A/B runs and trophy proof">Carrier Lab</a>
     </nav>
-    <div class="topbar-stat" title="Connection to the local server">
-      <span class="status-dot connecting" id="server-dot"></span>
-      <span id="server-status">connecting...</span>
-      <span id="pliny-version" title="Pliny Command version">—</span>
-    </div>
-    <div class="topbar-stat" title="Agents running right now">
-      Running <b id="active-count">0</b>
-    </div>
     <div class="spacer"></div>
     <div class="ui-pulse-group">
       <button class="ui-pulse" id="pulse-memory" onclick="revealSection('sec-memory')" title="Saved agent memories. Click to open.">Memory <b id="pulse-mem-count">-</b></button>
@@ -6863,6 +6482,15 @@ select:focus {
       Settings
       <span id="auth-tier" style="display:none;">—</span>
     </button>
+    </div>
+    <div class="topbar-stat" id="desk-connection" title="Connection to the local server">
+      <span class="status-dot connecting" id="server-dot"></span>
+      <span id="server-status">connecting...</span>
+      <span id="pliny-version" title="Pliny Command version">—</span>
+    </div>
+    <div class="topbar-stat" id="desk-running" title="Agents running right now">
+      <span>Running</span> <b id="active-count">0</b>
+    </div>
     <button class="kill-all-btn" id="kill-all-btn" onclick="killAll()" style="display:none;" title="Stop every running agent">RECALL ALL</button>
     <button class="ui-guide-btn" id="ui-guide-btn" onclick="UIShell.open()" title="What does everything do? (F1)">Guide</button>
     <div class="topbar-clock" id="clock"></div>
@@ -6886,10 +6514,10 @@ select:focus {
           </span>
         </div>
         <div class="basilisk-chat-msgs" id="basilisk-chat-msgs">
-          <div class="basilisk-chat-empty">Ask about system status<br><span style="color:var(--text-dim)">Your first message starts an agent.</span></div>
+          <div class="basilisk-chat-empty"><strong>Ask Commander</strong>Your first message starts an agent and uses quota.</div>
         </div>
         <div class="basilisk-chat-input-row">
-          <input type="text" id="basilisk-chat-input" placeholder="Ask about system status..." onkeydown="if(event.key==='Enter')sendBasiliskChat()">
+          <input type="text" id="basilisk-chat-input" aria-label="Message Commander" placeholder="Ask about system status..." onkeydown="if(event.key==='Enter')sendBasiliskChat()">
           <button class="btn small cmd-send-btn" onclick="sendBasiliskChat()" title="Send message" aria-label="Send message">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
           </button>
@@ -6924,17 +6552,17 @@ select:focus {
 
   <div id="resize-left" class="sidebar-resize"></div>
 
-  <!-- Files drawer (slide-out, triggered from commander header or `/` shortcut) -->
+  <!-- Files drawer (Commander, Files or Ctrl+B) -->
   <div id="files-drawer-backdrop" class="files-drawer-backdrop" onclick="closeFilesDrawer()"></div>
-  <aside id="files-drawer" class="files-drawer" aria-hidden="true">
+  <aside id="files-drawer" class="files-drawer" aria-hidden="true" aria-label="File explorer">
     <div class="panel-header">
       <span class="label">File Explorer</span>
       <span class="controls">
         <span style="font-size:11px;color:var(--text-dim)" id="file-tree-count"></span>
-        <button class="files-drawer-close" onclick="closeFilesDrawer()" title="Close (Esc)">&#x2715;</button>
+        <button class="files-drawer-close" onclick="closeFilesDrawer()" aria-label="Close file explorer" title="Close (Esc)">&#x2715;</button>
       </span>
     </div>
-    <input type="text" id="file-search" placeholder="Search files...">
+    <input type="search" id="file-search" aria-label="Search files" placeholder="Search files..." autocomplete="off">
     <div id="file-sort-bar">
       <select id="file-sort-key" title="Sort by">
         <option value="name">Sort: Name</option>
@@ -6951,9 +6579,10 @@ select:focus {
 
   <!-- Main Panel -->
   <div id="main">
-    <div class="tab-bar">
+    <div class="workspace-bar">
+    <div class="tab-bar" role="tablist" aria-label="Workspace views">
       <div class="tab active" data-tab="mission" title="Agents running now (1)"><span class="tab-idx">01</span>Live</div>
-      <div class="tab" data-tab="history" title="All past and current sessions (2)"><span class="tab-idx">02</span>Sessions</div>
+      <div class="tab" data-tab="history" title="Daybook: live and recent sessions (2)"><span class="tab-idx">02</span>Sessions</div>
       <div class="tab" data-tab="inbox" title="Briefing and open questions (3)"><span class="tab-idx">03</span>Inbox<span id="tab-inbox-badge" class="tab-badge" style="display:none;background:#ff4444;color:#fff;">0</span></div>
       <div class="tab" data-tab="notifications" title="Notification history (4)"><span class="tab-idx">04</span>Alerts<span id="notif-badge" class="tab-badge" style="display:none;background:var(--red);color:#fff;">0</span></div>
       <span class="ui-tab-sep"></span>
@@ -6964,9 +6593,33 @@ select:focus {
       <div class="tab" data-tab="cu" id="cu-tab" title="Live view of agent screen control (9)"><span class="tab-idx">09</span>Computer Use<span id="cu-live-dot" style="display:none;width:6px;height:6px;border-radius:50%;background:var(--green);margin-left:4px;vertical-align:middle;"></span></div>
       <div class="tab" data-tab="mycelium" title="Shared notes between agents (0)"><span class="tab-idx">10</span>Mycelium<span id="tab-mycelium-badge" class="tab-badge" style="display:none;background:var(--green);color:#090908;">0</span></div>
     </div>
-    <div class="ui-tab-hint"><span id="ui-tab-hint-text"></span> <button class="ui-tab-hint-more" id="ui-tab-hint-more" data-guide="live">More</button></div>
+      <button type="button" id="desk-jump" aria-label="Jump to a view" aria-haspopup="dialog" aria-keyshortcuts="Alt+K" title="Jump to a view (Alt+K)">Jump <kbd>Alt K</kbd></button>
+      <button type="button" id="desk-focus" aria-label="Focus workspace" title="Focus workspace" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16m8-16v16"/>
+        </svg>
+      </button>
+    </div>
+    <div class="ui-tab-hint">
+      <span id="ui-tab-hint-text"></span>
+      <button class="ui-tab-hint-more" id="ui-tab-hint-more" data-guide="live">More</button>
+      <a id="daybook-link" href="/daybook" target="_blank" rel="noopener" hidden>File reader &#8599;</a>
+      <button id="browse-files" type="button" aria-controls="files-drawer" onclick="openFilesDrawer()" hidden>Browse files</button>
+    </div>
     <div class="tab-content active" id="tab-mission">
+      <div id="desk-session-notice" role="status">Loading sessions...</div>
       <div id="mission-control"></div>
+      <section class="desk-recent" aria-labelledby="desk-recent-title">
+        <div class="desk-recent-head">
+          <h2 id="desk-recent-title">Recent sessions</h2>
+          <button type="button" onclick="switchTab('history');if(sessionJournal)sessionJournal.focusSearch()">Browse sessions &#8594;</button>
+        </div>
+        <div id="desk-latest"></div>
+        <div class="desk-sample">
+          <p>Nothing recorded yet. Explore a sample week in Daybook without starting an agent.</p>
+          <a href="/daybook" target="_blank" rel="noopener">Open sample &#8599;</a>
+        </div>
+      </section>
     </div>
     <div class="tab-content" id="tab-viewer">
       <div id="file-viewer">
@@ -6980,11 +6633,7 @@ select:focus {
       <div id="live-feed"></div>
     </div>
     <div class="tab-content" id="tab-history">
-      <div id="session-history">
-        <div id="history-empty" class="empty-state">No sessions yet</div>
-        <div id="history-live"></div>
-        <div id="history-ended"></div>
-      </div>
+      <div id="session-history">Daybook could not load. Check the local installation and reload.</div>
     </div>
     <div class="tab-content" id="tab-notifications">
       <div id="notifications-toolbar" style="display:flex;gap:6px;padding:8px 0;align-items:center;border-bottom:1px solid var(--border);margin-bottom:8px;">
@@ -7023,7 +6672,7 @@ select:focus {
         </div>
 
         <!-- live stats strip -->
-        <div id="mycelium-stats" style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;">
+        <div id="mycelium-stats">
           <div class="myc-stat"><div class="myc-stat-n" id="myc-stat-spores">—</div><div class="myc-stat-l">spores</div></div>
           <div class="myc-stat"><div class="myc-stat-n" id="myc-stat-threats">—</div><div class="myc-stat-l">threats</div></div>
           <div class="myc-stat"><div class="myc-stat-n" id="myc-stat-skills">—</div><div class="myc-stat-l">skills</div></div>
@@ -7032,7 +6681,7 @@ select:focus {
         </div>
 
         <!-- two-column main: spores feed + skill / ledger column -->
-        <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:14px;align-items:start;">
+        <div class="myc-columns">
           <!-- left: live spores -->
           <div class="myc-card">
             <div class="myc-card-h">
@@ -7074,7 +6723,7 @@ select:focus {
         </div>
 
         <!-- quorum + routing strip -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div class="myc-columns myc-topics">
           <div class="myc-card">
             <div class="myc-card-h"><span>Quorum Topics</span></div>
             <div class="myc-card-body" id="mycelium-quorum">
@@ -7146,7 +6795,7 @@ select:focus {
       <div class="control-section ui-launch">
         <div class="ui-sec-head"><h3>New mission</h3><button class="ui-info" data-guide="launch" title="What is this?">?</button></div>
         <div class="ui-composer-box">
-          <textarea id="prompt-input" placeholder="Describe the task for the agent..."></textarea>
+          <textarea id="prompt-input" aria-label="Mission prompt" placeholder="Describe the task for the agent..."></textarea>
           <div class="mission-attach" id="mission-attach-zone" aria-label="Drag and drop files here, or click to browse">
             <div class="mission-attach-bar" id="mission-attach-bar" role="button" tabindex="0"
                  onclick="document.getElementById('mission-attach-input').click()"
@@ -7704,20 +7353,51 @@ select:focus {
     <div id="resize-handle"></div>
     <div class="panel-header">
       <span class="label" style="flex-shrink:0;">Agent log <button class="ui-info" data-guide="terminal" title="What is this?">?</button> <span id="term-session-label" style="color:var(--amber);letter-spacing:0.5px;margin-left:4px;"></span></span>
-      <select id="session-msg-target" onchange="if (this.value && this.value !== '__ALL__') loadSessionLog(this.value)" style="max-width:190px;margin-left:8px;"></select>
-      <input type="text" id="session-msg-input" placeholder="Message agent..." style="flex:1;max-width:560px;margin:0 4px;" onkeydown="if(event.key==='Enter')sendSessionMessage()">
+      <select id="session-msg-target" aria-label="Agent log session" onchange="selectSessionTarget(this.value)" style="max-width:190px;margin-left:8px;"></select>
+      <input type="text" id="session-msg-input" aria-label="Message agent" placeholder="Message agent..." style="flex:1;max-width:560px;margin:0 4px;" onkeydown="if(event.key==='Enter')sendSessionMessage()">
       <button class="btn small" style="margin-right:8px;" onclick="sendSessionMessage()">Send</button>
       <div class="controls" style="flex-shrink:0;margin-left:auto;">
         <button class="toggle-btn" id="terminal-toggle-btn" onclick="setTerminalCollapsed(!document.getElementById('app').classList.contains('terminal-collapsed'))">Show</button>
-        <span class="term-line-count" id="term-line-count">0 lines</span>
-        <button class="toggle-btn active" id="autoscroll-btn" onclick="toggleAutoscroll()">Auto-scroll</button>
+        <span class="term-line-count" id="term-line-count">0 entries</span>
+        <button type="button" class="toggle-btn" id="log-find-toggle" aria-controls="log-find" aria-expanded="false" aria-label="Find in log" title="Find in loaded log entries (Ctrl+F when focused)">Find</button>
+        <button class="toggle-btn active" id="autoscroll-btn" aria-pressed="true" onclick="toggleAutoscroll()">Auto-scroll</button>
         <button class="btn small" onclick="clearTerminal()">Clear</button>
         <button type="button" id="voice-fab" onclick="VoiceInput.toggle()" title="Voice input: click to record, click again to send" aria-label="Voice input"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></button>
       </div>
     </div>
-    <div id="terminal"></div>
+    <div id="log-find" role="search" aria-label="Agent log" hidden>
+      <input type="search" placeholder="Find in log" aria-label="Find in loaded entries" autocomplete="off" spellcheck="false">
+      <span role="status" aria-live="polite"></span>
+      <button type="button" id="log-prev" aria-label="Previous match" title="Previous entry (Shift+Enter)">&#8593;</button>
+      <button type="button" id="log-next" aria-label="Next match" title="Next entry (Enter)">&#8595;</button>
+      <button type="button" id="log-close" aria-label="Close find" title="Close (Escape)">&times;</button>
+    </div>
+    <div id="log-preview" hidden>
+      <span id="log-status" role="status"></span>
+      <button type="button" title="Clear this view and follow incoming output from all sessions"
+              onclick="clearTerminal();document.getElementById('terminal').focus()">All live output</button>
+    </div>
+    <div id="terminal" tabindex="0" role="region" aria-label="Agent log output"></div>
   </div>
+  <nav id="desk-panels" aria-label="Command panels">
+    <button type="button" aria-controls="main" aria-pressed="true">Workspace</button>
+    <button type="button" aria-controls="left" aria-pressed="false">Commander</button>
+    <button type="button" aria-controls="right" aria-pressed="false">Missions</button>
+    <button type="button" aria-controls="bottom" aria-pressed="false">Agent log</button>
+  </nav>
 </div>
+
+<dialog id="desk-switch" aria-labelledby="desk-switch-title">
+  <header>
+    <h2 id="desk-switch-title">Jump to a view</h2>
+    <button aria-label="Close" type="button">&times;</button>
+  </header>
+  <input type="text" role="combobox" aria-label="Jump to a view" aria-expanded="true" aria-autocomplete="list"
+         aria-controls="desk-results" autocomplete="off" spellcheck="false" autofocus placeholder="Search views and panels">
+  <div id="desk-results" role="listbox" aria-label="Destinations"></div>
+  <p role="status" hidden>No matching views. Try Sessions, Files or Tools.</p>
+  <footer><span>Navigation only. No agents will start.</span><kbd>Esc</kbd></footer>
+</dialog>
 
 <div id="toast-container"></div>
 
@@ -8730,20 +8410,30 @@ document.querySelectorAll('.tab').forEach(tab => {
 
 const TAB_HINTS = {
   mission: ['Currently running agents appear here.', 'live'],
-  history: ['All active and past sessions. Click one to open its log.', 'sessions'],
+  history: ['Daybook. Select a session to read its log.', 'sessions'],
   inbox: ['Summary of what happened while you were away and open questions from agents.', 'inbox'],
   notifications: ['Notification history. No action required.', 'alerts'],
   flight: ['Roster of 9 specialist agents and their skills. The badge shows seated members.', 'flight'],
   social: ['Manages your X account. Buttons in this tab launch agents.', 'social'],
-  viewer: ['Views a file from the workshop. Press Ctrl+B to pick a file.', 'files'],
+  viewer: ['Workshop file viewer. Ctrl+B opens the explorer.', 'files'],
   feed: ['Live stream of files created or modified in the workshop.', 'feed'],
   cu: ['Live view while an agent controls the screen. Click Take Control to step in.', 'computer-use'],
   mycelium: ['Shared notes agents leave for each other. Usually view-only.', 'mycelium'],
 };
 
 function switchTab(name) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  window.CommandLayout?.show('main');
+  document.getElementById('daybook-link').hidden = name !== 'history';
+  document.getElementById('browse-files').hidden = name !== 'viewer';
+  document.querySelectorAll('.tab').forEach(t => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle('active', active);
+    t.setAttribute('aria-selected', active);
+    t.tabIndex = active ? 0 : -1;
+    if (active) t.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  });
   document.querySelectorAll('.tab-content').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  if (name === 'history' && sessionJournal) sessionJournal.refreshPeriod();
   const hint = TAB_HINTS[name];
   if (hint) {
     document.getElementById('ui-tab-hint-text').textContent = hint[0];
@@ -8773,6 +8463,7 @@ function positionRightDockIndicator(instant) {
 }
 
 function switchRightTab(tab, instant) {
+  if (!instant) window.CommandLayout?.show('right');
   const name = _rightTabOrder.includes(tab) ? tab : 'launch';
   const prevIdx = _rightTabOrder.indexOf(_activeRightTab);
   const nextIdx = _rightTabOrder.indexOf(name);
@@ -8789,6 +8480,7 @@ function switchRightTab(tab, instant) {
     if (btn) {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
     if (pane) {
       pane.classList.remove('anim-from-right', 'anim-from-left');
@@ -8884,7 +8576,7 @@ function revealSection(id) {
   const drawer = document.getElementById('adv-drawer-content');
   if (drawer && drawer.contains(el) && !drawer.classList.contains('open')) toggleAdvancedDrawer();
   if (el.tagName === 'DETAILS') el.open = true;
-  el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  el.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   el.classList.remove('ui-flash');
   void el.offsetWidth;
   el.classList.add('ui-flash');
@@ -9133,7 +8825,8 @@ function renderTree(items, depth = 0) {
       html += `<span class="arrow"></span>`;
     }
     html += `<span class="icon">${icon}</span>`;
-    html += `<span class="name">${escHtml(item.name)}</span>`;
+    const expanded = item.is_dir ? ` aria-expanded="${!isCollapsed}"` : '';
+    html += `<button type="button" class="name"${expanded}>${escHtml(item.name)}</button>`;
     if (!item.is_dir) {
       html += `<span class="meta">${formatSize(item.size)}</span>`;
       html += `<span class="tree-del" title="Delete ${escAttr(item.name)}" ` +
@@ -9165,6 +8858,7 @@ function toggleDir(el, path) {
     children.classList.add('collapsed');
     if (arrow) arrow.classList.remove('expanded');
   }
+  el.querySelector('.name').setAttribute('aria-expanded', !collapsedDirs.has(path));
   saveCollapsed();
 }
 
@@ -9246,8 +8940,9 @@ function renderFileTree(resetScroll = false) {
   // refreshFiles runs on a timer; without this the tree jumps to the top
   // every 10 seconds while you are reading it.
   const scroll = resetScroll ? 0 : $fileTree.scrollTop;
-  $fileTree.innerHTML = renderTree(filtered) ||
-    '<div class="empty-state">The workshop awaits...</div>';
+  $fileTree.innerHTML = renderTree(filtered) || (fileSearchQuery
+    ? '<div class="empty-state">No matching files. Try a shorter name.</div>'
+    : '<div class="empty-state">No files in the workshop yet.</div>');
   $fileTree.scrollTop = scroll;
 }
 
@@ -9273,6 +8968,12 @@ function updateFileSortUI() {
 $fileSearch.addEventListener('input', (e) => {
   fileSearchQuery = e.target.value;
   renderFileTree();
+});
+
+$fileSearch.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown') return;
+  e.preventDefault();
+  $fileTree.querySelector('.name')?.focus();
 });
 
 $('file-sort-key').addEventListener('change', (e) => {
@@ -9374,7 +9075,10 @@ async function viewFile(path) {
   // newest one is allowed to write to the viewer.
   const token = ++_fileViewToken;
   currentFile = path;
+  const leaveDrawer = window.CommandLayout?.compact && $('files-drawer').classList.contains('open');
+  if (leaveDrawer) closeFilesDrawer();
   switchTab('viewer');
+  if (leaveDrawer) document.querySelector('.tab.active').focus({preventScroll: true});
   highlightTreeSelection(path);
   $fileViewer.innerHTML = '<div class="viewer-placeholder">Loading...</div>';
   try {
@@ -9508,6 +9212,14 @@ function addFeedEntry(data) {
 }
 
 // ─── Session Management ──────────────────────────────────────────────────────
+function openSessionLog(id, name) {
+  loadSessionLog(id, name);
+  $('terminal').focus({preventScroll: true});
+}
+
+const sessionJournal = typeof Daybook !== 'undefined' && Daybook.mount($('session-history'), {
+  openLog: openSessionLog, preview: cleanPromptPreview, recent: $('desk-latest'),
+});
 let sessionHistoryVersion = 'initial';
 let resumeCandidates = [];
 const refreshSessions = coalesceRefresh(async () => {
@@ -9519,7 +9231,10 @@ const refreshSessions = coalesceRefresh(async () => {
     $activeCount.textContent = activeSessions.length;
     $activeCount.style.color = activeSessions.length > 0 ? 'var(--green)' : '';
     $activeCount.title = '';
-    if (!data.history && wasIdle && !activeSessions.length) return;
+    if (!data.history && wasIdle && !activeSessions.length) {
+      if (sessionJournal) sessionJournal.refreshPeriod();
+      return;
+    }
 
     // Active sessions panel
     if (activeSessions.length === 0) {
@@ -9566,61 +9281,27 @@ const refreshSessions = coalesceRefresh(async () => {
       }).join('');
     }
 
-    function historyCard(s) {
-        const promptPreview = cleanPromptPreview(s.prompt, 110);
-        const label = sessionName(s);
-        const identity = s.title && s.title !== label
-          ? `<span style="color:#b44aff;font-size:10px;letter-spacing:0.4px;" title="Agent identity">&#x1F409; ${escHtml(s.title)}</span>`
-          : '';
-        const kind = sessionKind(s);
-        const kindClr = kindColor(kind);
-        const startTime = new Date(s.start_time).toLocaleString('en-US', { hour12: false, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        const status = s.status || 'unknown';
-        let durationStr = '';
-        if (s.start_time && s.end_time) {
-          const dur = (new Date(s.end_time) - new Date(s.start_time)) / 1000;
-          durationStr = formatDuration(dur);
-        } else if (s.elapsed) {
-          durationStr = formatDuration(s.elapsed);
-        }
-
-        return `
-          <div class="session-card" onclick="loadSessionLog('${s.id}')">
-            <div class="sc-title">${escHtml(label)}</div>
-            <div class="sc-header" style="flex-wrap:wrap;gap:6px">
-              <span class="sc-id">${escHtml(s.id)}</span>
-              <span style="font-size:10px;font-weight:700;letter-spacing:0.6px;color:${kindClr};border:1px solid ${kindClr}66;border-radius:3px;padding:1px 6px;background:${kindClr}14;">${escHtml(kind.toUpperCase())}</span>
-              ${identity}
-              <span class="sc-status ${status}">${status.replace('_', ' ')}</span>
-            </div>
-            <div class="sc-prompt">${escHtml(promptPreview)}</div>
-            <div class="sc-meta" style="flex-wrap:wrap">
-              <span>${startTime}</span>
-              ${durationStr ? `<span>${durationStr}</span>` : ''}
-              ${s.log_lines_count ? `<span>${s.log_lines_count} lines</span>` : ''}
-              ${(s.runtime || s.model) ? `<span>${escHtml([s.runtime, s.model].filter(Boolean).join(' \u00b7 '))}</span>` : ''}
-              ${s.agent ? `<span>agent: ${escHtml(humanizeAgent(s.agent))}</span>` : ''}
-            </div>
-          </div>`;
-    }
-    $('history-live').innerHTML = activeSessions.map(historyCard).join('');
+    if (sessionJournal) sessionJournal.update(data);
     if (data.history) {
       const newest = data.history.slice().reverse();
-      $('history-ended').innerHTML = newest.slice(0, 50).map(historyCard).join('');
       // Keep only the fields needed by the resume dropdown, not 100 prompts.
       resumeCandidates = newest.filter(s => s && s.id)
         .map(s => ({id: s.id, name: sessionName(s), status: s.status}));
     }
-    $('history-empty').hidden = Boolean(activeSessions.length || resumeCandidates.length);
     updateKillButton();
     const activeIds = new Set(activeSessions.map(s => s.id));
     _recentEndedSessions = resumeCandidates.filter(s => !activeIds.has(s.id)).slice(0, 8);
     _updateMsgInput();
-    renderMissionControl();
+    $('desk-session-notice').hidden = true;
+    renderMissionControl(activeIds);
     renderSessionThreads();
     sessionHistoryVersion = data.history_version || 'initial';
   } catch (e) {
     sessionHistoryVersion = 'initial';
+    if (sessionJournal) sessionJournal.unavailable();
+    const notice = $('desk-session-notice');
+    notice.hidden = false;
+    notice.textContent = 'Session refresh failed. This view may be out of date. Retrying automatically.';
     // Surface failures instead of silently swallowing — when the count
     // pill is stuck on a stale number the user has no way to know polling
     // is broken. Tag the topbar so the failure is visible.
@@ -9649,26 +9330,75 @@ setInterval(() => {
   }
 }, 1000);
 
-let _sessionLogRequest = 0;
-async function loadSessionLog(id) {
+// Each selection owns its preview and subsequent stream, even on a second
+// click on the same session. Clear returns to the unfiltered live feed.
+let _sessionLogRequest = null;
+let _broadcastSelected = false;
+
+function selectSessionTarget(id) {
+  if (id === '__ALL__') {
+    if (_sessionLogRequest) clearTerminal();
+    _currentLogSession = null;
+    _updateMsgInput(id);
+  } else if (id) {
+    loadSessionLog(id);
+  }
+}
+
+function receiveLogLine(id, line, eventId) {
+  const view = _sessionLogRequest;
+  if (view) {
+    if (id !== view.id) return;
+    if (view.pending) {
+      view.pending.push({line, eventId});
+      return;
+    }
+    // Equal text can be two distinct deltas. Compare only event IDs from
+    // the same server boot, including frames delayed beyond the HTTP reply.
+    if (view.through && eventId) {
+      const [boot, seq] = eventId.split('-');
+      if (boot === view.through[0] && Number(seq) <= Number(view.through[1])) return;
+    }
+  }
+  addTerminalLine(line, id);
+}
+
+async function loadSessionLog(id, name) {
   if (typeof setTerminalCollapsed === 'function') setTerminalCollapsed(false);
-  const request = ++_sessionLogRequest;
+  clearTerminal();
+  const request = {id, name, pending: []};
+  _sessionLogRequest = request;
   _currentLogSession = id;
   _updateMsgInput(id);
-  clearTerminal();
+  const notice = $('log-status');
+  if (notice) {
+    notice.parentElement.hidden = false;
+    notice.textContent = 'Loading session log...';
+  }
   try {
     const data = await api('GET', '/api/session/output?id=' + encodeURIComponent(id));
-    if (request !== _sessionLogRequest || _currentLogSession !== id) return;
+    if (request !== _sessionLogRequest) return;
+    request.through = data.last_event_id?.split('-');
+    const lines = data.lines || [];
+    if (notice) {
+      notice.textContent = data.total > lines.length ?
+        `Loaded the last ${lines.length} of ${data.total.toLocaleString('en')} lines.` : 'Selected session only';
+    }
     if (data.prompt) {
       renderPromptHeader(data.prompt);
     }
-    if (data.lines) {
-      data.lines.forEach(line => addTerminalLine(line, id));
-    }
+    for (const line of lines) addTerminalLine(line, id, true);
   } catch (e) {
-    if (request !== _sessionLogRequest || _currentLogSession !== id) return;
+    if (request !== _sessionLogRequest) return;
+    if (notice) notice.textContent = 'Session log unavailable';
     console.error('[loadSessionLog]', e);
     addTerminalLineRaw('[ERROR] Failed to load session log: ' + escHtml(e.message || String(e)), 't-error');
+  } finally {
+    if (request === _sessionLogRequest) {
+      const pending = request.pending;
+      request.pending = null;
+      for (const {line, eventId} of pending) receiveLogLine(id, line, eventId);
+    }
   }
 }
 
@@ -9682,7 +9412,7 @@ function renderPromptHeader(promptText) {
     '<span class="ph-label">User prompt</span>' +
     '<button class="ph-copy" type="button">Copy</button>' +
     '<span class="ph-body"></span>' +
-    (long ? '<span class="ph-expand">Show more</span>' : '');
+    (long ? '<button type="button" class="ph-expand" aria-expanded="false">Show more</button>' : '');
   wrap.querySelector('.ph-body').textContent = promptText;
   const copyBtn = wrap.querySelector('.ph-copy');
   copyBtn.addEventListener('click', async () => {
@@ -9701,6 +9431,7 @@ function renderPromptHeader(promptText) {
     exp.addEventListener('click', () => {
       const collapsed = wrap.classList.toggle('collapsed');
       exp.textContent = collapsed ? 'Show more' : 'Show less';
+      exp.setAttribute('aria-expanded', !collapsed);
     });
   } else {
     wrap.classList.remove('collapsed');
@@ -10029,16 +9760,26 @@ function _updateMsgInput(preferredSessionId) {
     appendRecentGroup();
   }
   // Keep a viewed historical session selectable even outside the recent list.
-  if (_currentLogSession && ![...sel.options].some(o => o.value === _currentLogSession)) {
+  const logId = _sessionLogRequest?.id || _currentLogSession;
+  if (logId && ![...sel.options].some(o => o.value === logId)) {
     const opt = document.createElement('option');
-    opt.value = _currentLogSession;
-    opt.textContent = '\u21bb ' + _currentLogSession;
+    opt.value = logId;
+    opt.textContent = '\u21bb ' + (_sessionLogRequest?.name || logId);
     sel.appendChild(opt);
   }
-  const selectedId = preferredSessionId || _currentLogSession || prev;
+  // Follow a deliberate broadcast choice across polls. Switching the log
+  // back to all live output must never broaden a message's recipients.
+  if (preferredSessionId || activeSessions.length < 2) {
+    _broadcastSelected = preferredSessionId === '__ALL__' && activeSessions.length > 1;
+  }
+  const selectedId = _broadcastSelected ? '__ALL__' : preferredSessionId || logId || prev;
   if (selectedId && [...sel.options].some(o => o.value === selectedId)) {
     sel.value = selectedId;
+    if (selectedId !== '__ALL__' && !activeSessions.some(s => s.id === selectedId)) {
+      input.placeholder = 'Resume session...';
+    }
   }
+  if (sel.value === '__ALL__') input.placeholder = 'Message all agents...';
   if (label) label.textContent = '';
 }
 
@@ -13125,7 +12866,7 @@ function renderBasiliskChat(chat, awaitingReply) {
     html += `<div class="basilisk-chat-waiting">🐍 BASILISK is thinking...</div>`;
   }
   if (!merged.length && !awaitingReply && !Object.keys(_commanderProposals).length) {
-    html = `<div class="basilisk-chat-empty">Ask about system status<br><span style="font-size:11px;color:var(--text-dim)">Your first message starts an agent. Tap a chip below or type a question</span></div>`;
+    html = '<div class="basilisk-chat-empty"><strong>Ask Commander</strong>Choose a shortcut or type a question. Your first message starts an agent and uses quota.</div>';
   }
   container.innerHTML = html;
   container.scrollTop = container.scrollHeight;
@@ -14085,17 +13826,20 @@ function switchLeftTab(tab) {
   renderSessionThreads();
 }
 
+let filesReturnFocus;
 function openFilesDrawer() {
   const drawer = document.getElementById('files-drawer');
   const back = document.getElementById('files-drawer-backdrop');
+  if (!drawer?.classList.contains('open')) filesReturnFocus = document.activeElement;
   if (drawer) { drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
   if (back) back.classList.add('open');
   // Focus the search so the operator can type immediately.
-  setTimeout(() => { const s = document.getElementById('file-search'); if (s) s.focus(); }, 100);
+  document.getElementById('file-search')?.focus({preventScroll: true});
 }
 function closeFilesDrawer() {
   const drawer = document.getElementById('files-drawer');
   const back = document.getElementById('files-drawer-backdrop');
+  if (drawer?.contains(document.activeElement)) filesReturnFocus?.focus({preventScroll: true});
   if (drawer) { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); }
   if (back) back.classList.remove('open');
 }
@@ -14136,6 +13880,8 @@ document.addEventListener('click', (e) => {
 // Hotkeys: Esc closes drawer; Cmd/Ctrl+B toggles. `/` is reserved for
 // in-chat slash commands so we don't grab it.
 document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || document.body.classList.contains('ui-guide-open') ||
+      document.querySelector('#pliny-pair, dialog[open]') || $('app').inert) return;
   if (e.key === 'Escape') {
     const drawer = document.getElementById('files-drawer');
     const pop = document.getElementById('active-sessions-popover');
@@ -14372,17 +14118,21 @@ async function refreshSchedules() {
 
 // ─── Terminal ────────────────────────────────────────────────────────────────
 function clearTerminal() {
+  _sessionLogRequest = null;
+  const preview = $('log-preview');
+  if (preview) preview.hidden = true;
   $terminal.innerHTML = '';
   _streamingTextEl = null;
   _streamPartEl = null;
   termLineCount = 0;
-  $termLineCount.textContent = '0 lines';
+  $termLineCount.textContent = '0 entries';
 }
 
 function toggleAutoscroll() {
   autoScroll = !autoScroll;
   const btn = $('autoscroll-btn');
   btn.classList.toggle('active', autoScroll);
+  btn.setAttribute('aria-pressed', autoScroll);
 }
 
 function addTerminalLineRaw(html, cls = '') {
@@ -14391,11 +14141,21 @@ function addTerminalLineRaw(html, cls = '') {
   el.innerHTML = html;
   $terminal.appendChild(el);
   termLineCount++;
-  $termLineCount.textContent = termLineCount + ' lines';
-  if (autoScroll) {
-    $terminal.scrollTop = $terminal.scrollHeight;
-  }
+  $termLineCount.textContent = termLineCount === 1 ? '1 entry' : termLineCount + ' entries';
+  followOutput();
   return el;
+}
+
+// A saved preview can add hundreds of entries in one task. Measure the
+// rendered height once per frame, not after every DOM write.
+let followQueued = false;
+function followOutput() {
+  if (!autoScroll || followQueued) return;
+  followQueued = true;
+  requestAnimationFrame(() => {
+    followQueued = false;
+    if (autoScroll) $terminal.scrollTop = $terminal.scrollHeight;
+  });
 }
 
 let _streamingTextEl = null;
@@ -14416,7 +14176,7 @@ function scheduleLogMarkdown(el) {
   requestAnimationFrame(() => {
     el._mdQueued = false;
     renderLogMarkdown(el);
-    if (autoScroll) $terminal.scrollTop = $terminal.scrollHeight;
+    followOutput();
   });
 }
 
@@ -14424,11 +14184,10 @@ function addMarkdownLine(text, cls) {
   const el = addTerminalLineRaw('', cls + ' t-md');
   el._mdRaw = String(text || '');
   renderLogMarkdown(el);
-  if (autoScroll) $terminal.scrollTop = $terminal.scrollHeight;
   return el;
 }
 
-function addTerminalLine(line, sessionId) {
+function addTerminalLine(line, sessionId, replay = false) {
   // Try to parse as JSON
   let parsed;
   try {
@@ -14439,7 +14198,7 @@ function addTerminalLine(line, sessionId) {
     return;
   }
 
-  const type = parsed.type;
+  const type = parsed?.type;
 
   if (type === 'system') {
     const sub = parsed.subtype || '';
@@ -14489,7 +14248,6 @@ function addTerminalLine(line, sessionId) {
       } else {
         _streamingTextEl = addMarkdownLine(delta.text, 't-text');
       }
-      if (autoScroll) $terminal.scrollTop = $terminal.scrollHeight;
       return; // Don't increment line count again
     } else if (delta && delta.type === 'input_json_delta') {
       // JSON input streaming for tool use, skip rendering
@@ -14525,7 +14283,7 @@ function addTerminalLine(line, sessionId) {
     } else {
       addTerminalLineRaw(`<span class="system-tag">RESULT</span> ${escHtml(sub)}`, 't-system');
     }
-    showToast('Session completed', 'success');
+    if (!replay) showToast('Session completed', 'success');
 
   } else if (type === 'rate_limit_event') {
     addTerminalLineRaw(`\u26A0 Rate limit: ${escHtml(JSON.stringify(parsed).substring(0, 100))}`, 't-ratelimit');
@@ -14761,9 +14519,8 @@ function connectSSE() {
     // Buffer output for Mission Control live preview
     if (data.session_id && data.line) {
       bufferSessionOutput(data.session_id, data.line);
-      renderMissionControl();
     }
-    addTerminalLine(data.line, data.session_id);
+    receiveLogLine(data.session_id, data.line, e.lastEventId);
     // Update CU turn counter from status events
     if (cuModeActive && data.line) {
       try {
@@ -15243,10 +15000,21 @@ function connectSSE() {
 
 // ─── Keyboard Shortcuts ──────────────────────────────────────────────────────
 document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], #pliny-pair') ||
+      document.body.classList.contains('ui-guide-open')) return;
+  if ($('kb-overlay').classList.contains('visible')) {
+    if (e.key === 'Escape' || e.key === '?') {
+      e.preventDefault();
+      toggleKbOverlay();
+    }
+    return;
+  }
+  if ($('app').inert) return;
   const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   // Ctrl+Enter to launch
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault();
+    if (!$promptInput.getClientRects().length || document.activeElement.closest('.daybook, #bottom, #left, .modal-overlay, .files-drawer')) return;
     launchCustom();
   }
   // Ctrl+K to clear terminal
@@ -15254,15 +15022,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     clearTerminal();
   }
-  // Escape to blur / close overlay
-  if (e.key === 'Escape') {
-    const overlay = document.getElementById('kb-overlay');
-    if (overlay && overlay.classList.contains('visible')) {
-      overlay.classList.remove('visible');
-    } else if (document.activeElement && typeof document.activeElement.blur === 'function') {
-      document.activeElement.blur();
-    }
-  }
+  if (e.key === 'Escape') document.activeElement?.blur();
   // Number keys follow the tab order; ? opens the shortcut list.
   if (!isInput && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const tabMap = { '1': 'mission', '2': 'history', '3': 'inbox', '4': 'notifications', '5': 'flight',
@@ -15270,6 +15030,7 @@ document.addEventListener('keydown', (e) => {
     if (tabMap[e.key]) {
       e.preventDefault();
       switchTab(tabMap[e.key]);
+      document.querySelector('.tab.active')?.focus({preventScroll: true});
     }
     if (e.key === '?') {
       e.preventDefault();
@@ -15279,9 +15040,14 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Keyboard shortcuts overlay toggle
+let shortcutsReturnFocus;
 function toggleKbOverlay() {
   const overlay = document.getElementById('kb-overlay');
-  overlay.classList.toggle('visible');
+  const open = overlay.classList.toggle('visible');
+  if (open) shortcutsReturnFocus = document.activeElement;
+  $('app').inert = open;
+  if (open) overlay.querySelector('button').focus();
+  else shortcutsReturnFocus?.focus({preventScroll: true});
 }
 
 // Progress bar update
@@ -16050,8 +15816,9 @@ async function refreshComms() {
 
 // ─── Mission Control Rendering ──────────────────────────────────────────────
 // Store last N output lines per session for live preview
-const sessionOutputBuffer = {};
+const sessionOutputBuffer = Object.create(null);
 const SESSION_PREVIEW_LINES = 5;
+const missionCards = new Map();
 
 function bufferSessionOutput(sessionId, line) {
   if (!sessionOutputBuffer[sessionId]) sessionOutputBuffer[sessionId] = [];
@@ -16094,6 +15861,8 @@ function bufferSessionOutput(sessionId, line) {
     while (sessionOutputBuffer[sessionId].length > SESSION_PREVIEW_LINES) {
       sessionOutputBuffer[sessionId].shift();
     }
+    const card = missionCards.get(sessionId);
+    if (card) card.preview.textContent = sessionOutputBuffer[sessionId].join('\n');
   }
 }
 
@@ -16234,22 +16003,78 @@ function initKaikenSchematicMotion(card) {
   });
 }
 
-function renderMissionControl() {
+function makeMissionCard(id) {
+  const el = document.createElement('div');
+  el.className = 'mc-card';
+  el.dataset.sessionId = id;
+  el.innerHTML = `
+    <div class="mc-card-header">
+      <div class="mc-card-title">
+        <span class="mc-card-title-badge"></span>
+        <span class="mc-runtime-badge"></span>
+        <span class="cu-badge">CU</span>
+      </div>
+      <span class="mc-card-elapsed"></span>
+    </div>
+    <h2 class="mc-card-title-text" dir="auto"></h2>
+    <div class="mc-card-info">
+      <span class="mc-card-id"></span>
+      <span class="mc-card-model"></span>
+    </div>
+    <div class="mc-card-preview"><span></span></div>
+    <div class="mc-card-actions">
+      <button type="button" class="btn small mc-log" title="Load up to the last 500 lines and follow this session">View log</button>
+      <button type="button" class="btn small mc-watch">Watch</button>
+      <button type="button" class="btn small danger">Stop</button>
+    </div>`;
+  const find = cls => el.querySelector(cls);
+  const title = find('h2'), timer = find('.mc-card-elapsed'), watch = find('.mc-watch');
+  const preview = find('.mc-card-preview span');
+  preview.textContent = sessionOutputBuffer[id]?.join('\n') || 'Waiting for output...';
+  find('.mc-card-id').textContent = id;
+  find('.mc-log').onclick = () => openSessionLog(id, title.textContent);
+  watch.onclick = () => enterComputerUseMode();
+  find('.danger').onclick = () => stopSession(id);
+  return {
+    el, preview,
+    update(s) {
+      const rt = agentRuntime(s);
+      el.dataset.runtime = rt.name.toLowerCase();
+      el.style.setProperty('--mc-engine', rt.color);
+      title.textContent = s.title || s.name || cleanPromptPreview(s.prompt, 90) || id;
+      find('.mc-card-title-badge').textContent = s.title ? 'MISSION' : 'SESSION';
+      find('.mc-runtime-badge').textContent = rt.name;
+      find('.mc-card-model').textContent = rt.label === el.dataset.runtime ? '' : rt.label;
+      watch.hidden = find('.cu-badge').hidden = !s.computer_use;
+      timer.dataset.startTs = Date.parse(s.start_time);
+      timer.textContent = formatDuration(s.elapsed || 0);
+    },
+  };
+}
+
+function renderMissionControl(activeIds) {
   if (!$missionControl) return;
+  // Keep action buttons mounted through polls and streaming updates.
+  for (const [id, card] of missionCards) {
+    if (activeIds.has(id)) continue;
+    card.el.remove();
+    missionCards.delete(id);
+  }
   if (activeSessions.length === 0) {
     // Preserve mounted standby schematic so GPU animations never reset on polls
     if ($missionControl.querySelector('.mc-empty')) return;
     $missionControl.innerHTML = '<div class="mc-empty">' +
       '<div class="mc-empty-left">' +
-        '<div class="mc-kicker"><span class="mc-kicker-dot"></span>Live Monitor · Standby</div>' +
-        '<div class="mc-empty-text">No agents running</div>' +
-        '<div class="mc-empty-sub">Active runs stream telemetry, files, and command output here the moment a mission starts.</div>' +
+        '<h1 class="mc-empty-text">No agents running</h1>' +
+        '<p class="mc-empty-sub">Start a mission to follow its output here, or pick up where you left off.</p>' +
         '<div class="ui-start-grid">' +
-          '<button class="ui-start-card is-primary" onclick="switchRightTab(\'launch\');document.getElementById(\'prompt-input\').focus()"><span class="ui-start-idx">01</span><span class="ui-start-copy"><b>Give it a task</b><span>Write what you need in New mission, on the right.</span></span><span class="ui-start-arrow">Focus →</span></button>' +
-          '<button class="ui-start-card" onclick="revealSection(\'preset-categories\')"><span class="ui-start-idx">02</span><span class="ui-start-copy"><b>Use a preset</b><span>Ready-made missions: research, writing, tools.</span></span><span class="ui-start-arrow">Presets</span></button>' +
-          '<a class="ui-start-card" href="/redteam"><span class="ui-start-idx">03</span><span class="ui-start-copy"><b>Test a model</b><span>Measure a model\'s safeguards in Blood Agent.</span></span><span class="ui-start-arrow">Blood Agent ↗</span></a>' +
+          '<button type="button" class="ui-start-card is-primary" onclick="switchRightTab(\'launch\');document.getElementById(\'prompt-input\').focus()">Write a mission <span aria-hidden="true">&#8594;</span></button>' +
+          '<button type="button" class="ui-start-card" onclick="revealSection(\'preset-categories\')">Browse presets</button>' +
         '</div>' +
-        '<button class="ui-guide-btn mc-empty-guide" onclick="UIShell.open()">Not sure what something does? Open the guide</button>' +
+        '<div class="desk-links">' +
+          '<a href="/redteam">Test a model &#8599;</a>' +
+          '<button type="button" onclick="UIShell.open()">Open guide <kbd>F1</kbd></button>' +
+        '</div>' +
       '</div>' +
       '<div class="mc-schematic" title="Hover or click to inspect KAIKEN // CMD-01">' +
         '<span class="mc-schematic-corner tl" aria-hidden="true"></span>' +
@@ -16346,40 +16171,20 @@ function renderMissionControl() {
     return;
   }
 
-  let html = '<div class="mc-grid">';
-  for (const s of activeSessions) {
-    const titleText = s.title ? escHtml(s.title) : escHtml(s.prompt.substring(0, 50)) + (s.prompt.length > 50 ? '...' : '');
-    const previewLines = sessionOutputBuffer[s.id] || [];
-    const previewText = previewLines.length > 0 ? previewLines.map(l => escHtml(l)).join('\n') : 'Waiting for output...';
-    const cuBadge = s.computer_use ? '<span class="cu-badge">CU</span>' : '';
-    const rt = agentRuntime(s);
-    const rtBadge = '<span class="mc-runtime-badge" style="background:' + rt.color + '1a;border:1px solid ' + rt.color + '66;color:' + rt.color + ';">' + rt.name + '</span>';
-    const cardStyle = 'border-left:3px solid ' + rt.color + ';';
-
-    html += '<div class="mc-card" data-session-id="' + s.id + '" data-runtime="' + rt.name.toLowerCase() + '" style="' + cardStyle + '">' +
-      '<div class="mc-card-header">' +
-        '<div class="mc-card-title">' +
-          '<span class="mc-card-title-badge">' + (s.title ? 'MISSION' : 'SESSION') + '</span>' +
-          rtBadge +
-          '<span class="mc-card-title-text">' + titleText + '</span>' +
-          cuBadge +
-        '</div>' +
-      '</div>' +
-      '<div class="mc-card-info">' +
-        '<span class="mc-card-id">' + escHtml(s.id) + '</span>' +
-        '<span class="mc-card-model" style="color:' + rt.color + ';">' + escHtml(rt.label) + '</span>' +
-        '<span class="mc-card-elapsed" data-start-ts="' + new Date(s.start_time).getTime() + '">' + formatDuration(s.elapsed) + '</span>' +
-      '</div>' +
-      '<div class="mc-card-preview">' + previewText + '</div>' +
-      '<div class="mc-card-actions">' +
-        '<button class="btn small" onclick="loadSessionLog(\'' + s.id + '\')">View Full Log</button>' +
-        (s.computer_use ? '<button class="btn small" style="border-color:var(--purple);color:var(--purple);" onclick="enterComputerUseMode()">Watch</button>' : '') +
-        '<button class="btn small danger" onclick="stopSession(\'' + s.id + '\')">Stop</button>' +
-      '</div>' +
-    '</div>';
+  let grid = $missionControl.querySelector('.mc-grid');
+  if (!grid) {
+    grid = document.createElement('div');
+    grid.className = 'mc-grid';
+    $missionControl.replaceChildren(grid);
   }
-  html += '</div>';
-  $missionControl.innerHTML = html;
+  let slot = grid.firstElementChild;
+  for (const s of activeSessions) {
+    const card = missionCards.get(s.id) || makeMissionCard(s.id);
+    missionCards.set(s.id, card);
+    card.update(s);
+    if (card.el === slot) slot = slot.nextElementSibling;
+    else grid.insertBefore(card.el, slot);
+  }
 }
 
 // ─── Preset Category Toggle ────────────────────────────────────────────────
@@ -16412,7 +16217,6 @@ function toggleAdvancedDrawer() {
 }
 
 // ─── Init ───────────────────────────────────────────────────────────────────
-renderMissionControl();
 connectSSE();
 
 // When the tab becomes visible again (laptop wake, tab refocus), force a
@@ -16489,16 +16293,20 @@ setInterval(updateProgressBar, 5000);
   try { terminalCollapsed = localStorage.getItem('pliny-terminal-collapsed') !== '0'; } catch (e) {}
 
   function updateGrid() {
-    app.style.gridTemplateColumns = leftWidth + 'px 5px 1fr 5px ' + rightWidth + 'px';
-    app.style.gridTemplateRows = '54px 1fr ' + (terminalCollapsed ? TERMINAL_HEADER_HEIGHT : bottomHeight) + 'px';
+    app.style.setProperty('--desk-left', leftWidth + 'px');
+    app.style.setProperty('--desk-right', rightWidth + 'px');
+    app.style.setProperty('--desk-log', (terminalCollapsed ? TERMINAL_HEADER_HEIGHT : bottomHeight) + 'px');
     app.classList.toggle('terminal-collapsed', terminalCollapsed);
     const toggle = document.getElementById('terminal-toggle-btn');
     if (toggle) toggle.textContent = terminalCollapsed ? 'Show' : 'Hide';
   }
 
   window.setTerminalCollapsed = (collapsed) => {
+    window.CommandLayout?.show(collapsed ? 'main' : 'bottom');
     terminalCollapsed = collapsed;
-    try { localStorage.setItem('pliny-terminal-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    if (!window.CommandLayout?.compact) {
+      try { localStorage.setItem('pliny-terminal-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    }
     updateGrid();
   };
   updateGrid();
@@ -17737,44 +17545,46 @@ const INTRO = (() => {
   const FLAG = 'libertarium_intro_done_v2';
   const $ = (id) => document.getElementById(id);
 
-  // Each beat: title, body (HTML), optional spotlight selector, optional onEnter() side-effect.
+  // Point to panel buttons on narrow screens without changing the current view.
   const BEATS = [
     {
-      title: 'Welcome',
-      body: `This is your dashboard for launching and monitoring AI agents.<br><br>Here is a quick six-step tour of where everything lives.`,
+      title: 'Welcome to Kaiken',
+      body: `Use Command to plan work, monitor agents and review results.<br><br>This six-step tour starts no agents. You can skip it now and replay it from <b>Guide</b>.`,
     },
     {
       title: 'Launch a mission',
-      body: `Type what you want an agent to do here and click <b>Launch mission</b>.<br><br>No specific task? <b>Free Roam</b> lets the agent choose its own work. <b>Loop until done</b> keeps iterating until the result passes.`,
-      spotlight: '#prompt-input',
+      body: `In <b>New mission</b>, describe the task. Choose <b>Launch mission</b> only when you're ready to start an agent.<br><br><b>Free Roam</b> lets the agent choose its own work. <b>Loop until done</b> repeats the task and reviews the result.`,
+      spotlight: '#prompt-input', pane: 'right',
     },
     {
       title: 'Engine & options',
       body: `Engine and model sit right below the prompt box. Duration, department, and screen control live in <b>Options</b>—when collapsed, the header bar summarizes your setup.<br><br><b>Computer Use</b> is off by default. Desktop mode controls your real mouse and keyboard.`,
-      spotlight: '#launch-options',
+      spotlight: '#launch-options', pane: 'right',
     },
     {
-      title: 'Monitor running agents',
-      body: `Active agents appear as cards in the <b>Live</b> tab. Every tab shows a one-line summary of what it does at the top.`,
-      spotlight: "div.tab[data-tab='mission']",
+      title: 'Follow the work',
+      body: `<b>Live</b> shows running agents. Open <b>Sessions</b> to search Daybook, star a session or read its log.<br><br>Try the file reader with sample data. It needs no account or running agents.`,
+      spotlight: "div.tab[data-tab='mission']", pane: 'main',
     },
     {
       title: 'Ask for status',
       body: `<b>Commander</b> is a chat for checking system status. Your first message starts an agent and uses quota.`,
-      spotlight: '#left',
+      spotlight: '#left', pane: 'left',
     },
     {
       title: 'Need help?',
-      body: `The <b>Guide</b> button (F1) explains every feature in plain English and tags which controls use quota or take real-world actions.<br><br>Any <b>?</b> icon jumps straight to that feature's guide entry.`,
+      body: `<b>Jump</b> (Alt+K) finds a view or panel. <b>Guide</b> (F1) explains the controls and flags actions that use quota or affect the real world.<br><br>Choose a <b>?</b> icon for help with that feature.`,
       spotlight: '#ui-guide-btn',
     },
   ];
 
-  let i = 0;
+  let i = 0, returnFocus;
 
   function renderProgress() {
     const el = $('intro-progress');
     if (!el) return;
+    $('intro-position').textContent = `Step ${i + 1} of ${BEATS.length}`;
+    $('intro-back').hidden = i === 0;
     el.innerHTML = BEATS.map((_, idx) => {
       const cls = idx < i ? 'dot done' : idx === i ? 'dot active' : 'dot';
       return `<div class="${cls}"></div>`;
@@ -17802,20 +17612,6 @@ const INTRO = (() => {
     sp.style.top = (r.top - 8) + 'px';
     sp.style.width = (r.width + 16) + 'px';
     sp.style.height = (r.height + 16) + 'px';
-    // If target is off-screen vertically, scroll it into view so the operator sees it.
-    if (r.top < 0 || r.bottom > window.innerHeight) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      // Re-place after scroll settles.
-      setTimeout(() => {
-        const r2 = el.getBoundingClientRect();
-        if (r2.width && r2.height) {
-          sp.style.left = (r2.left - 8) + 'px';
-          sp.style.top = (r2.top - 8) + 'px';
-          sp.style.width = (r2.width + 16) + 'px';
-          sp.style.height = (r2.height + 16) + 'px';
-        }
-      }, 400);
-    }
   }
 
   function renderBeat() {
@@ -17825,15 +17621,34 @@ const INTRO = (() => {
     $('intro-body').innerHTML = beat.body;
     $('intro-next').textContent = (i === BEATS.length - 1) ? 'Get started →' : 'Next →';
     renderProgress();
-    placeSpotlight(beat.spotlight);
+    const compact = window.CommandLayout?.compact;
+    placeSpotlight(compact && beat.pane ? `#desk-panels [aria-controls="${beat.pane}"]` : beat.spotlight);
+    $('intro-card').scrollTop = 0;
   }
 
   function start() {
     i = 0;
     const ov = $('intro-overlay');
-    if (!ov) return;
+    if (!ov || $('app').inert || $('pliny-pair') || document.querySelector('dialog[open], .modal-overlay.visible, .ui-guide-open')) return;
+    returnFocus = document.activeElement;
+    $('app').inert = true;
     ov.style.display = 'flex';
     renderBeat();
+    $('intro-next').focus({preventScroll: true});
+    ov.onkeydown = event => {
+      if (event.key === 'Escape') finish();
+      else if (event.key === 'ArrowLeft') back();
+      else if (event.key === 'ArrowRight') next();
+      else return;
+      event.preventDefault();
+    };
+  }
+
+  function back() {
+    if (!i) return;
+    i--;
+    renderBeat();
+    if (!i) $('intro-next').focus({preventScroll: true});
   }
 
   function next() {
@@ -17849,12 +17664,10 @@ const INTRO = (() => {
 
   function finish() {
     try { localStorage.setItem(FLAG, '1'); } catch (e) {}
-    const ov = $('intro-overlay');
-    if (ov) {
-      ov.style.opacity = '0';
-      ov.style.transition = 'opacity 0.5s';
-      setTimeout(() => { ov.style.display = 'none'; ov.style.opacity = '1'; }, 500);
-    }
+    $('intro-overlay').style.display = 'none';
+    $('app').inert = false;
+    const target = returnFocus === document.body ? document.querySelector('.tab.active') : returnFocus;
+    target?.focus({preventScroll: true});
   }
 
   function maybeAutoStart() {
@@ -17872,7 +17685,7 @@ const INTRO = (() => {
     if (ov && ov.style.display !== 'none') renderBeat();
   });
 
-  return { start, next, skip, maybeAutoStart };
+  return { start, next, back, skip, maybeAutoStart };
 })();
 
 document.addEventListener('DOMContentLoaded', () => INTRO.maybeAutoStart());
@@ -18278,19 +18091,26 @@ const KaikenSelect = (() => {
 </div>
 
 <!-- ░░░ FIRST LAUNCH — Game-opening tutorial ░░░ -->
-<div id="intro-overlay" style="display:none">
-  <div id="intro-spotlight"></div>
+<div id="intro-overlay" role="dialog" aria-modal="true" aria-labelledby="intro-title" aria-describedby="intro-body" style="display:none">
+  <div id="intro-spotlight" aria-hidden="true"></div>
   <div id="intro-card">
-    <div id="intro-dragon" style="font-size:48px;margin-bottom:8px">🐉</div>
-    <div id="intro-title"></div>
-    <div id="intro-body"></div>
-    <div id="intro-progress"></div>
+    <div class="intro-meta">
+      <span class="kaiken-seal" aria-hidden="true">懐剣</span>
+      <span id="intro-position"></span>
+    </div>
+    <div id="intro-progress" aria-hidden="true"></div>
+    <div aria-live="polite" aria-atomic="true">
+      <h2 id="intro-title"></h2>
+      <div id="intro-body"></div>
+    </div>
     <div id="intro-buttons">
       <button id="intro-skip" onclick="INTRO.skip()">Skip</button>
+      <button id="intro-back" onclick="INTRO.back()" hidden>Back</button>
       <button id="intro-next" onclick="INTRO.next()">Next →</button>
     </div>
   </div>
 </div>
 <script src="/ui-shell.js"></script>
+<script src="/command-layout.js"></script>
 </body>
 </html>

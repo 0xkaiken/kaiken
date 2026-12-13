@@ -1,4 +1,4 @@
-// Shared in-app guide for all three dashboards. Plain-language map of every
+// Shared in-app guide for the dashboards. Plain-language map of every
 // feature, reachable from the Guide button, F1, or any [data-guide] element.
 const UIShell = (() => {
   const TAGS = {
@@ -9,9 +9,11 @@ const UIShell = (() => {
   };
 
   const GUIDE = [
-    { group: 'Three pages', items: [
+    { group: 'Pages', items: [
       { id: 'page-command', name: 'Command', tag: 'view', page: '/',
-        text: 'Main dashboard for launching and monitoring AI agents. Chat with Commander on the left, track running agents in the center, and launch new missions from the right.' },
+        text: 'On desktop, Commander is on the left, the workspace is in the middle, and mission controls are on the right. Focus workspace hides the side panels. On small screens use the bottom bar to switch panels without losing drafts.' },
+      { id: 'jump', name: 'Jump to a view', tag: 'view',
+        text: 'In Command, choose Jump or press Alt+K. Type a view or panel name, then use the arrow keys and Enter. Jump only navigates. It never starts work. Use Left and Right on the tabs or press 1 through 0 outside an input.' },
       { id: 'page-lair', name: 'The Lair (Dragon Village)', tag: 'view', page: '/lair',
         text: '8-bit village map view of the same agents. Gather multiple agents in a shared room, replay past runs, and view model rankings. Also accessible at /arcade.' },
       { id: 'page-blood', name: 'Blood Agent', tag: 'view', page: '/redteam',
@@ -41,7 +43,7 @@ const UIShell = (() => {
       { id: 'live', name: 'Live', tag: 'view', tab: 'mission',
         text: 'Cards for currently running agents showing latest output, elapsed time, and engine. Open logs or stop runs here.' },
       { id: 'sessions', name: 'Sessions', tag: 'view', tab: 'history',
-        text: 'All active and past sessions. Click any session to open its log in the Agent log panel below.' },
+        text: 'Daybook shows live sessions and up to 100 saved records. Search names or prompt previews, using double quotes for a phrase. Pick Last night, filter by a time bar or star a session in this browser. Open a row to read its log. Session brief exports counts and durations without prompts. File reader opens a sample or a local sessions.json without uploading it.' },
       { id: 'inbox', name: 'Inbox', tag: 'view', tab: 'inbox',
         text: 'A summary of what happened while you were away (Briefing) and questions agents asked you (Open Questions). Check here whenever an agent is waiting for your reply.' },
       { id: 'alerts', name: 'Alerts', tag: 'view', tab: 'notifications',
@@ -53,13 +55,13 @@ const UIShell = (() => {
       { id: 'social', name: 'Social', tag: 'real', tab: 'social',
         text: 'Manages your X account (@younger_plinius). Compose drafts a post for your approval, Check Notifs scans notifications, Engage interacts with posts, and Free Bird lets the agent operate freely on the account. Check Notifs, Engage, and Free Bird use Computer Use for that run.' },
       { id: 'files', name: 'Files', tag: 'view', tab: 'viewer',
-        text: 'Views files in the agents\' workspace (workshop). Open the file browser via the folder icon in the Commander header or by pressing Ctrl+B.' },
+        text: 'Choose Browse files, the folder icon in Commander or Ctrl+B. Search by file name and press Down to focus the first result. Opening a file on a smaller screen closes the explorer, keeping your search.' },
       { id: 'feed', name: 'Feed', tag: 'view', tab: 'feed',
         text: 'Live stream of files created or modified in the workshop—the fastest way to see what an agent is producing.' },
       { id: 'mycelium', name: 'Mycelium', tag: 'view', tab: 'mycelium',
         text: 'Shared note space where agents leave messages for one another: Spore (short-lived note), skill (persistent skill), ledger (event log), and quorum (shared decision). Usually view-only.' },
       { id: 'terminal', name: 'Agent log', tag: 'view',
-        text: 'Raw output of the selected session. Starts collapsed to save space and opens automatically when you view a log. You can also send follow-up messages to a running agent from the input box.' },
+        text: 'Selecting a session loads up to its last 500 lines and keeps other sessions out of view. All live output returns to the combined stream. Find pauses auto-scroll. Use Enter or Shift+Enter to move between matching entries and Escape to close. Sending a message can resume a session and use quota.' },
     ]},
     { group: 'Background & tools', items: [
       { id: 'commander', name: 'Commander', tag: 'agent',
@@ -119,13 +121,17 @@ const UIShell = (() => {
     ]},
   ];
 
-  let drawer, list, search;
+  let drawer, list, search, returnFocus;
 
   function onCommand() { return typeof switchTab === 'function' && document.getElementById('tab-mission'); }
 
   function goTo(item) {
     if (item.tab) {
-      if (onCommand()) { switchTab(item.tab); close(); }
+      if (onCommand()) {
+        close();
+        switchTab(item.tab);
+        document.querySelector('.tab.active')?.focus({preventScroll: true});
+      }
       else location.href = '/?tab=' + encodeURIComponent(item.tab);
     } else if (item.page) {
       close();
@@ -189,6 +195,7 @@ const UIShell = (() => {
     drawer = document.createElement('aside');
     drawer.id = 'ui-guide';
     drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-label', 'Guide');
     drawer.innerHTML =
       '<div class="ui-guide-head"><h2>Guide</h2>' +
@@ -214,9 +221,11 @@ const UIShell = (() => {
 
   function open(id) {
     build();
+    if (!drawer.contains(document.activeElement)) returnFocus = document.activeElement;
     search.value = '';
     render('');
     document.body.classList.add('ui-guide-open');
+    search.focus({preventScroll: true});
     if (id) {
       const row = list.querySelector('[data-id="' + id + '"]');
       if (row) {
@@ -227,11 +236,14 @@ const UIShell = (() => {
       }
     } else {
       list.scrollTop = 0;
-      search.focus();
     }
   }
 
-  function close() { document.body.classList.remove('ui-guide-open'); }
+  function close() {
+    document.body.classList.remove('ui-guide-open');
+    returnFocus?.focus({preventScroll: true});
+    returnFocus = null;
+  }
 
   document.addEventListener('click', (e) => {
     const trigger = e.target.closest && e.target.closest('[data-guide]');
@@ -244,10 +256,22 @@ const UIShell = (() => {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F1') {
       e.preventDefault();
+      if (document.querySelector('dialog[open], #pliny-pair, #kb-overlay.visible') ||
+          document.getElementById('intro-overlay')?.offsetWidth) return;
       document.body.classList.contains('ui-guide-open') ? close() : open();
-    } else if (e.key === 'Escape' && document.body.classList.contains('ui-guide-open')) {
-      e.stopPropagation();
+    } else if (!document.body.classList.contains('ui-guide-open')) {
+      return;
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
       close();
+    } else if (e.key === 'Tab') {
+      const controls = drawer.querySelectorAll('button, input');
+      const first = controls[0], last = controls[controls.length - 1];
+      if (document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
     }
   }, true);
 

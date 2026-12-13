@@ -1,5 +1,6 @@
-"""/vendor/ static route (KaTeX) and /log-render.js."""
+"""/vendor/ static route (local typefaces and KaTeX) and /log-render.js."""
 import io
+import re
 import unittest
 
 import server
@@ -29,6 +30,16 @@ def fetch(path):
 
 
 class VendorRouteTests(unittest.TestCase):
+    def test_dashboard_font_sheet_and_its_relative_faces_are_served_locally(self):
+        status, headers, css = fetch("/vendor/fonts/kaiken.css")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/css;charset=utf-8"))
+        faces = set(re.findall(r'url\("([^"]+)"\)', css.decode()))
+        self.assertTrue(faces)
+        for face in faces:
+            status, headers, body = fetch("/vendor/fonts/" + face)
+            self.assertEqual((status, headers["Content-Type"]), (200, "font/ttf"), face)
+            self.assertTrue(body.startswith(b"\x00\x01\x00\x00"), face)
+
     def test_katex_assets_are_served_with_their_types(self):
         status, headers, body = fetch("/vendor/katex/katex.min.js")
         self.assertEqual(status, 200)
@@ -41,7 +52,6 @@ class VendorRouteTests(unittest.TestCase):
         self.assertTrue(body.startswith(b"wOF2"))
 
     def test_every_font_the_css_names_in_woff2_exists(self):
-        import re
         css = (server.BASE_DIR / "vendor" / "katex" / "katex.min.css").read_text(encoding="utf-8")
         fonts = set(re.findall(r"url\((fonts/[^)]+\.woff2)\)", css))
         self.assertGreater(len(fonts), 10)

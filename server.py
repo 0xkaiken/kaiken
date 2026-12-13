@@ -13141,12 +13141,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # Third-party front-end assets checked into vendor/ (KaTeX today). A fixed
+    # Third-party front-end assets checked into vendor/ (fonts and KaTeX). A fixed
     # extension allowlist and a resolved-path check: nothing outside vendor/,
     # no directory listings, no dotfiles.
     _VENDOR_TYPES = {
         ".js": "text/javascript;charset=utf-8", ".css": "text/css;charset=utf-8",
-        ".woff2": "font/woff2",
+        ".woff2": "font/woff2", ".ttf": "font/ttf",
     }
 
     def _serve_vendor(self, path):
@@ -13214,6 +13214,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._serve_html_file("redteam.html")
         elif path == "/lab" or path == "/lab.html":
             self._serve_html_file("lab.html")
+        elif path in ("/daybook", "/daybook.html"):
+            # The file reader is a static document, not a paired dashboard.
+            self._serve_page_asset("daybook.html", "text/html;charset=utf-8")
+        elif path in ("/daybook.js", "/daybook-file.js", "/command-layout.js"):
+            self._serve_page_asset(path[1:], "text/javascript;charset=utf-8")
+        elif path in ("/daybook.css", "/command.css"):
+            self._serve_page_asset(path[1:], "text/css;charset=utf-8")
         elif path == "/ui-shell.css":
             self._serve_page_asset("ui-shell.css", "text/css;charset=utf-8")
         elif path == "/ui-shell.js":
@@ -14437,11 +14444,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         # Check active sessions first
         if session:
+            # Command subscribes before requesting the preview. Mark events
+            # already published so they need not be replayed after the HTTP reply.
+            with sse_clients_lock:
+                last_event_id = _sse_event_id(_sse_seq)
+                total = len(session.log_lines)
             self._send_json({
                 "id": session_id,
                 "prompt": getattr(session, "prompt", "") or "",
-                "lines": session.log_lines[-500:],
-                "total": len(session.log_lines),
+                "lines": session.log_lines[max(0, total - 500):total],
+                "total": total,
+                "last_event_id": last_event_id,
             })
             return
         # Check log file

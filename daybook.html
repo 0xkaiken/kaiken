@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daybook | Kaiken</title>
+  <link rel="stylesheet" href="vendor/fonts/kaiken.css">
+  <link rel="stylesheet" href="daybook.css">
+  <script defer src="daybook.js"></script>
+  <script defer src="daybook-file.js"></script>
+</head>
+<body class="db-file">
+  <header>
+    <div class="db-wrap">
+      <div class="db-brand"><span aria-hidden="true">&#25040;&#21091;</span>KAIKEN</div>
+      <strong>Daybook</strong>
+      <span id="source">Sample data</span>
+      <button id="sample" hidden>Back to sample</button>
+      <button id="choose">Open sessions.json</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+  <main class="db-wrap">
+    <noscript>Enable JavaScript to use Daybook offline.</noscript>
+    <p id="notice" role="alert"></p>
+    <div id="journal"></div>
+  </main>
+  <footer class="db-wrap">
+    <p>Drop a copy of <code>state/sessions.json</code> anywhere on this page. Daybook reads it in this tab, without uploading it. Reload to clear it.</p>
+    <p>Filter by the local start time. Open a row for details or download a brief for the matching sessions.</p>
+  </footer>
+</body>
+</html>

@@ -13,6 +13,8 @@
   <img src="assets/demo-tour.gif" alt="Kaiken dashboard walkthrough on Windows" width="820" />
 </p>
 
+**Try Daybook offline.** Open `daybook.html` from your local checkout in a browser. Choose **Last night**, then **Session brief**. The [sample walkthrough](DAYBOOK.md) shows why three sessions totaling 71 minutes took only 62 minutes of wall time. No server, keys or installation required.
+
 ---
 
 ## What's Different in Kaiken
@@ -24,8 +26,8 @@
 | **Computer Use** | Browser / macOS flow | **Windows Desktop mode** (native Win32 input, monitor picker, click-through HUD badge & edge glow, `ESC` / top-left corner emergency pause, operator-only resume, scoped capabilities) + Playwright Browser mode |
 | **Security & Auth** | Unauthenticated localhost, macOS Keychain | **One-time console pairing** (`pliny_session` hashed cookie), fail-closed privileged routes, `.env` / `state/secrets.json` (no Keychain), **Account Guard** (`account_guard.py`) blocking unauthorized Claude/ChatGPT subscription spend, scoped per-session key files & `workshop` permission posture |
 | **Red-Team & Eval** | Command, Gauntlet, Arcade | Adds **Carrier Lab** (`/lab`) for A/B carrier matrices, PyRIT campaigns & AutoTune; **ARTEX** structured mode with closed-judge receipts; **Pack Attack** per-run registry & deterministic follow; hardened abort/relaunch controls; P4RS3LT0NGV3 bridge (222+ transforms) |
-| **UI & Observability** | Separate page chrome | **KAIKEN Urushi** dark lacquer UI across all 4 dashboards, built-in **Guide** drawer (`F1`), mission photo drag-and-drop attachments, and live Markdown + KaTeX LaTeX log rendering |
-| **Quality & CI** | Manual | 1,050+ Python tests, 15 Node UI harnesses, API surface audit, Windows CI, and Gitleaks history scanning |
+| **UI & Observability** | Separate page chrome | Responsive Command workspace, [Daybook](DAYBOOK.md) session history, local fonts, **Guide** (`F1`), photo drag-and-drop and searchable Markdown + KaTeX logs |
+| **Quality & CI** | Manual | Python regression suite, Node UI checks, offline browser tests, API surface audit, Windows CI and Gitleaks history scanning |
 
 ---
 
@@ -80,7 +82,9 @@ Open **`http://localhost:8888/`** and enter the one-time **pairing code** printe
 
 ## How to Use
 
-Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
+In **Command**, press `Alt+K` to jump to a view or `F1` for the searchable Guide and intro tour. On a narrow screen, use the bottom bar to switch panels without losing your drafts.
+
+**Review previous work.** Open **Sessions** (`2`) to search live sessions and the latest 100 saved records. For a longer history, choose **File reader** (`/daybook`) and open a copy of `state/sessions.json` in your browser. The file stays in the tab. [Daybook](DAYBOOK.md) can export counts and durations without prompts, names, IDs or logs.
 
 | Dashboard | URL | What to do there |
 | --- | --- | --- |
@@ -100,7 +104,7 @@ Press **`F1`** (or click **Guide**) on any page for interactive in-app docs.
 
 | Command (`/`) | Blood Agent (`/redteam`) |
 | :---: | :---: |
-| ![Command](assets/mission-control.png) | ![Blood Agent](assets/gauntlet.png) |
+| ![Command workspace with three example sessions](assets/command-workspace.png) | ![Blood Agent](assets/gauntlet.png) |
 | **Carrier Lab (`/lab`)** | **The Lair (`/arcade`)** |
 | ![Carrier Lab](assets/carrier-lab.png) | ![The Lair](assets/arcade.png) |
 

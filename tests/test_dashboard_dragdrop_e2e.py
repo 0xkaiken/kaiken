@@ -1,8 +1,8 @@
 """Real-browser check: Attach photos drop zone, Turkish labels, agent-log math.
 
 Serves the working tree with a throwaway static server (no dashboard API, no
-credentials) and drives headless Chromium. Skips when Playwright or its
-browser is missing.
+credentials) and drives headless Chromium or an installed Chrome. Skips
+when Playwright or a local browser is missing.
 
 Run: python -m pytest -q tests/test_dashboard_dragdrop_e2e.py
 """
@@ -56,7 +56,8 @@ class DashboardDragDropE2E(unittest.TestCase):
         cls.url = f"http://127.0.0.1:{cls.httpd.server_address[1]}/index.html"
         cls.pw = sync_playwright().start()
         try:
-            cls.browser = cls.pw.chromium.launch()
+            cls.browser = cls.pw.chromium.launch(
+                channel=None if Path(cls.pw.chromium.executable_path).is_file() else "chrome")
         except Exception as exc:  # pragma: no cover
             cls.pw.stop()
             cls.httpd.shutdown()

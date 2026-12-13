@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const Daybook = require('../daybook.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 function section(start, stop) {
@@ -22,6 +23,7 @@ function $(id) {
 const identity = value => value;
 const noop = () => {};
 const context = vm.createContext({
+  sessionJournal: {...Daybook.create(), unavailable: noop, refreshPeriod: noop},
   $, $activeCount: $('count'), $activeSessions: $('active'), activeSessions: [],
   _pausedSessions: {}, _recentEndedSessions: [], updateKillButton: noop,
   _updateMsgInput: noop, renderMissionControl: noop, renderSessionThreads: noop, detectBasiliskSession: noop,
@@ -53,19 +55,19 @@ const refresh = () => vm.runInContext('refreshSessions()', context);
   await tick();
   assert.equal(pending.length, 1, 'one trailing refresh for changes during a request');
   assert.match(pending[0].url, /history_version=v1/);
-  const cards = $('history-ended');
-  assert.match(cards.html, /First/);
+  const [saved] = context.sessionJournal.select();
+  assert.equal(saved.name, 'First');
   pending.shift().resolve({active: [row], history_version: 'v1'});
   await first;
-  assert.equal(cards.writes, 1);
   assert.equal(context._recentEndedSessions.length, 0);
-  assert.match($('history-live').html, /First/);
+  assert.equal(context.sessionJournal.select({status: 'live'})[0].name, 'First');
   const ended = refresh();
   await tick();
   pending.shift().resolve({active: [], history_version: 'v1'});
   await ended;
   assert.equal(context._recentEndedSessions[0].id, 'a');
-  assert.equal($('history-live').html, '');
+  assert.equal(context.sessionJournal.select({status: 'live'}).length, 0);
+  assert.equal(context.sessionJournal.select()[0], saved, 'deltas keep the existing saved record');
   const failed = refresh();
   await tick();
   pending.shift().reject(new Error('disconnected'));
@@ -76,7 +78,7 @@ const refresh = () => vm.runInContext('refreshSessions()', context);
   pending.shift().resolve({active: [], history: [], history_version: 'v2'});
   await recovered;
   assert.equal($('count').textContent, 0);
-  assert.equal(cards.html, '');
+  assert.equal(context.sessionJournal.select().length, 0);
   assert.equal(context._recentEndedSessions.length, 0);
   assert.equal((html.match(/setInterval\([^\n]*refreshSessions/g) || []).length, 1);
 })().catch(error => { console.error(error); process.exitCode = 1; });
